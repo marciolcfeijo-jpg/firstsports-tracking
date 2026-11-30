@@ -76,8 +76,31 @@ export type CorreiosRequestContext = {
   operation: "token" | "tracking";
   environment: "production" | "homologacao";
 };
+export const icaroAmbiguitySchema = z.object({
+  carrier: z.literal("ICARO"),
+  freightCount: z.number().int().min(2).max(2000),
+  freights: z
+    .array(
+      z.object({
+        id: z
+          .string()
+          .regex(/^\d{1,40}$/)
+          .optional(),
+        cte: z
+          .string()
+          .regex(/^\d{1,44}$/)
+          .optional(),
+        forecast: z.iso.datetime({ offset: true }).nullable(),
+        lastOccurrenceAt: z.iso.datetime({ offset: true }),
+        status: statusSchema,
+        statusAt: z.iso.datetime({ offset: true }),
+      }),
+    )
+    .max(10),
+});
 export type CarrierResponseDiagnostics =
   | (CorreiosRequestContext & { httpStatus: number })
+  | z.infer<typeof icaroAmbiguitySchema>
   | {
       carrier: "ALFA";
       format: "json" | "xml";

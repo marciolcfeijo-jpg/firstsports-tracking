@@ -34,7 +34,17 @@ export async function recordSyncDiagnostic(
     ? parsed.data
     : { requestId, phase, code };
   // Also survives a database outage through Vercel function logs, with no raw error object.
-  console.error("SHIPMENT_SYNC_DIAGNOSTIC", JSON.stringify(diagnostic));
+  const forLog =
+    diagnostic.response?.carrier === "ICARO"
+      ? {
+          ...diagnostic,
+          response: {
+            carrier: "ICARO",
+            freightCount: diagnostic.response.freightCount,
+          },
+        }
+      : diagnostic;
+  console.error("SHIPMENT_SYNC_DIAGNOSTIC", JSON.stringify(forLog));
   if (!shipmentId) return diagnostic;
   try {
     await db.auditLog.create({

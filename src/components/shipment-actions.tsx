@@ -60,7 +60,11 @@ export function ShipmentActions(p: Props) {
       }
       if (!r.ok)
         throw new Error(
-          (data.error || data.code || "Não foi possível concluir a ação") +
+          (data.error ||
+            (data.code === "AMBIGUOUS_INVOICE" && p.carrierCode === "ICARO"
+              ? "Mais de um frete encontrado na Ícaro. Confira os detalhes na remessa."
+              : data.code) ||
+            "Não foi possível concluir a ação") +
             (data.requestId ? ` Referência: ${data.requestId}` : ""),
         );
       if (path !== "/sync") startTransition(() => router.refresh());
