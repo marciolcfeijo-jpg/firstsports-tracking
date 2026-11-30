@@ -25,7 +25,7 @@ const key = "352611" + issuer + "55001" + "000064321" + "1000000000";
 
 afterEach(async () => {
   const orders = await db.order.findMany({
-    where: { number: { in: [number, directNumber] } },
+    where: { number: { in: [number, directNumber, "64324", "900001"] } },
   });
   const orderIds = orders.map(({ id }) => id);
   await db.$transaction([
@@ -428,6 +428,56 @@ it("imports an order before invoicing, links its later invoice and keeps reimpor
       target: { orderId: order.id },
     }),
   ).toMatchObject({ linked: 0, existing: 1 });
+
+  const originalOrder = await db.order.create({
+    data: { number: "64324", customerId: order.customerId },
+  });
+  await db.shipment.update({
+    where: { id: inlineInvoice.shipmentId },
+    data: { orderId: originalOrder.id },
+  });
+  await db.auditLog.create({
+    data: {
+      action: "ORDER_STAGE_UPDATE",
+      actorId: sellerId,
+      entityId: originalOrder.id,
+    },
+  });
+  const selected = { target: { orderId: order.id } };
+  await db.order.update({
+    where: { id: originalOrder.id },
+    data: { number: "900001" },
+  });
+  expect(await importZenlogPage(0, number, sellerId, selected)).toMatchObject({
+    linked: 0,
+    pending: 1,
+  });
+  await db.order.update({
+    where: { id: originalOrder.id },
+    data: { number: "64324" },
+  });
+  expect(await importZenlogPage(0, number, sellerId, selected)).toMatchObject({
+    linked: 1,
+    linkedOrderId: order.id,
+  });
+  expect(
+    await db.shipment.findUnique({ where: { id: inlineInvoice.shipmentId } }),
+  ).toMatchObject({ orderId: order.id });
+  expect(
+    await db.order.findUnique({ where: { id: originalOrder.id } }),
+  ).toBeNull();
+  expect(
+    await db.auditLog.findFirst({
+      where: { action: "ZENLOG_ORDER_NUMBER_CORRECTED", entityId: order.id },
+    }),
+  ).toMatchObject({
+    snapshot: { previousNumber: "64324", shipmentId: inlineInvoice.shipmentId },
+  });
+  expect(
+    await db.auditLog.count({
+      where: { action: "ORDER_STAGE_UPDATE", entityId: order.id },
+    }),
+  ).toBe(1);
 });
 
 it("separates a pre-existing order from a ZenLOG-created order after import", async () => {

@@ -56,13 +56,34 @@ async function preview(
           key.length === 44
             ? await db.shipmentInvoice.findUnique({
                 where: { accessKey: key },
-                select: { shipment: { select: { orderId: true } } },
+                select: {
+                  shipment: {
+                    select: {
+                      orderId: true,
+                      order: {
+                        select: {
+                          number: true,
+                          customer: { select: { documentHash: true } },
+                        },
+                      },
+                    },
+                  },
+                },
               })
             : null;
+        const source = existing?.shipment.order;
+        const canCorrectNumber =
+          validOrder &&
+          source &&
+          source.customer.documentHash === documentHash(recipient) &&
+          /^\d+$/.test(source.number) &&
+          Number(source.number) === Number(invoice.number);
         const status = existing
           ? existing.shipment.orderId === matchingOrder?.id
             ? "Já vinculada neste pedido"
-            : "Revisar vínculo existente"
+            : canCorrectNumber
+              ? "Vínculo pendente no portal"
+              : "Revisar vínculo existente"
           : key.length === 44 && number && validDocument(recipient)
             ? "Vínculo pendente no portal"
             : "Revisar dados da NF";

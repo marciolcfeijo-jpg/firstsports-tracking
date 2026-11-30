@@ -101,6 +101,91 @@ function documentAttributes(doc: Document) {
   };
 }
 
+async function reassignInvoiceNumberOrder(
+  tx: Prisma.TransactionClient,
+  sourceId: string,
+  destination: {
+    id: string;
+    customerId: string;
+    stage: string | null;
+    sellerId: string | null;
+  },
+  shipmentId: string,
+  invoiceNumber: string,
+  actorId: string,
+) {
+  const source = await tx.order.findUnique({
+    where: { id: sourceId },
+    include: {
+      shipments: {
+        select: { id: true, _count: { select: { invoices: true } } },
+      },
+    },
+  });
+  if (
+    !source ||
+    source.customerId !== destination.customerId ||
+    !/^\d+$/.test(source.number) ||
+    Number(source.number) !== Number(invoiceNumber) ||
+    source.stage === "CANCELLED" ||
+    destination.stage === "CANCELLED" ||
+    source.shipments.length !== 1 ||
+    source.shipments[0].id !== shipmentId ||
+    source.shipments[0]._count.invoices !== 1 ||
+    (source.sellerId &&
+      destination.sellerId &&
+      source.sellerId !== destination.sellerId)
+  )
+    return false;
+  if (
+    await tx.auditLog.findFirst({
+      where: { entityId: source.id, action: "ZENLOG_STATUS" },
+      select: { id: true },
+    })
+  )
+    return false;
+
+  const now = new Date();
+  const moved = await tx.shipment.updateMany({
+    where: {
+      id: shipmentId,
+      orderId: source.id,
+      OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
+    },
+    data: { orderId: destination.id, version: { increment: 1 } },
+  });
+  if (!moved.count) return false;
+  if (source.sellerId && !destination.sellerId)
+    await tx.order.update({
+      where: { id: destination.id },
+      data: { sellerId: source.sellerId },
+    });
+  await tx.auditLog.updateMany({
+    where: { entityId: source.id },
+    data: { entityId: destination.id },
+  });
+  await tx.auditLog.create({
+    data: {
+      actorId,
+      action: "ZENLOG_ORDER_NUMBER_CORRECTED",
+      entityId: destination.id,
+      snapshot: {
+        previousOrderId: source.id,
+        previousNumber: source.number,
+        shipmentId,
+        previousStage: source.stage,
+        previousSellerId: source.sellerId,
+        previousIssuedAt: source.issuedAt?.toISOString() ?? null,
+        previousDestinationCity: source.destinationCity,
+        previousDestinationState: source.destinationState,
+        previousCreatedAt: source.createdAt.toISOString(),
+      },
+    },
+  });
+  await tx.order.delete({ where: { id: source.id } });
+  return true;
+}
+
 async function importDocument(
   expedition: Expedition,
   doc: Document,
@@ -448,6 +533,9 @@ async function importDocument(
           select: {
             id: true,
             accessKey: true,
+            issuerDocument: true,
+            number: true,
+            series: true,
             shipment: {
               select: {
                 id: true,
@@ -469,11 +557,25 @@ async function importDocument(
         });
         if (matches.length) {
           const [match] = matches;
-          if (
-            matches.length !== 1 ||
-            match.shipment.orderId !== order.id ||
-            (match.accessKey && match.accessKey !== invoice.key)
-          ) {
+          const differentOrder = match.shipment.orderId !== order.id;
+          const compatible =
+            matches.length === 1 &&
+            (!match.accessKey || match.accessKey === invoice.key);
+          const reassigned =
+            differentOrder &&
+            compatible &&
+            match.issuerDocument === issuer &&
+            Number(match.number) === Number(invoice.number) &&
+            Number(match.series) === Number(invoice.series) &&
+            (await reassignInvoiceNumberOrder(
+              tx,
+              match.shipment.orderId,
+              order,
+              match.shipment.id,
+              invoice.number,
+              actorId,
+            ));
+          if (!compatible || (differentOrder && !reassigned)) {
             issues.add(
               matches.some(({ shipment }) => shipment.orderId !== order.id)
                 ? "A NF já está vinculada a outro pedido no portal."
@@ -527,7 +629,7 @@ async function importDocument(
             await tx.shipment.updateMany({
               where: {
                 id: shipment.id,
-                version: shipment.version,
+                version: shipment.version + Number(reassigned),
                 OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
               },
               data: {
@@ -539,7 +641,8 @@ async function importDocument(
               },
             });
           }
-          existing++;
+          if (reassigned) linked++;
+          else existing++;
           continue;
         }
         if (order.stage === "CANCELLED" || !date) {
