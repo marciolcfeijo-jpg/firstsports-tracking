@@ -143,9 +143,43 @@ export class IcaroAdapter implements CarrierTrackingAdapter {
       url.searchParams.set("start", next);
     }
     if (!rows.length) throw new CarrierError("NOT_FOUND", true);
-    // A fiscal invoice associated with multiple freight records is ambiguous.
-    if (new Set(rows.map((row) => row.freight.id)).size !== 1)
-      throw new CarrierError("AMBIGUOUS_INVOICE", false);
+    const byFreight = new Map<string, Row[]>();
+    for (const row of rows) {
+      const freightRows = byFreight.get(row.freight.id) ?? [];
+      freightRows.push(row);
+      byFreight.set(row.freight.id, freightRows);
+    }
+    if (byFreight.size > 1) {
+      const freights = [...byFreight.values()]
+        .slice(0, 10)
+        .map((freightRows) => {
+          const orderedRows = freightRows.sort(
+            (a, b) => Date.parse(a.occurrence_at) - Date.parse(b.occurrence_at),
+          );
+          const newest = orderedRows.at(-1)!;
+          const statusRow =
+            orderedRows.findLast(
+              ({ occurrence }) =>
+                icaroStatus(occurrence.description) !== "UNKNOWN",
+            ) ?? newest;
+          const cte = String(newest.freight.cte_number ?? "").trim();
+          return {
+            ...(/^\d{1,40}$/.test(newest.freight.id)
+              ? { id: newest.freight.id }
+              : {}),
+            ...(/^\d{1,44}$/.test(cte) ? { cte } : {}),
+            forecast: newest.freight.delivery_prediction_at,
+            lastOccurrenceAt: newest.occurrence_at,
+            status: icaroStatus(statusRow.occurrence.description),
+            statusAt: statusRow.occurrence_at,
+          };
+        });
+      throw new CarrierError("AMBIGUOUS_INVOICE", false, {
+        carrier: "ICARO",
+        freightCount: byFreight.size,
+        freights,
+      });
+    }
     const events = this.normalizeEvents({
       data: rows,
       paging: { next_id: null },

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { syncDiagnosticSchema } from "../src/lib/sync-diagnostic-data";
 import { IcaroAdapter } from "../integrations/carriers/icaro";
 import {
   resultSchema,
@@ -115,13 +116,48 @@ it.each([
     });
   },
 );
-it("rejects an invoice returned for multiple freights", async () => {
+it("explains which freights matched without publishing an ambiguous delivery", async () => {
+  const later = row(3, "Comprovante digitalizado", "2026-10-03T12:00:00-03:00");
+  const outside = row(4);
+  outside.invoice.number = "999";
   const { adapter } = setup(
-    page([row(), { ...row(2), freight: { ...row().freight, id: 51 } }]),
+    page([
+      row(),
+      {
+        ...row(2, "COISA NOVA"),
+        freight: { ...row().freight, id: 51, cte_number: "457" },
+      },
+      later,
+      outside,
+    ]),
   );
-  await expect(adapter.trackShipment(input)).rejects.toMatchObject({
+  const error = await adapter.trackShipment(input).catch((cause) => cause);
+  expect(error).toMatchObject({
     code: "AMBIGUOUS_INVOICE",
+    responseDiagnostics: {
+      carrier: "ICARO",
+      freightCount: 2,
+      freights: [
+        {
+          id: "50",
+          cte: "456",
+          status: "DELIVERED",
+          lastOccurrenceAt: later.occurrence_at,
+          statusAt: row().occurrence_at,
+        },
+        { id: "51", cte: "457", status: "UNKNOWN" },
+      ],
+    },
   });
+  const diagnostic = syncDiagnosticSchema.parse({
+    requestId: "68b36782-a124-4770-a866-1859b5899a7f",
+    phase: "carrier_request",
+    code: error.code,
+    response: error.responseDiagnostics,
+  });
+  expect(diagnostic.response?.carrier).toBe("ICARO");
+  expect(JSON.stringify(diagnostic)).not.toContain("PRIVATE");
+  expect(JSON.stringify(diagnostic)).not.toContain(key);
 });
 it.each(["COISA NOVA", "ENTREGA REALIZADA PARCIALMENTE", "NAO ENTREGUE"])(
   "does not treat finish/code 1 as confirmation: %s",

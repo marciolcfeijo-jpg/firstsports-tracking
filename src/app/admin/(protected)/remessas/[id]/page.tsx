@@ -60,6 +60,16 @@ export default async function Detail({
         ]
       : [];
   });
+  const ambiguousIcaro =
+    s.carrier.code === "ICARO" && s.lastSyncError === "AMBIGUOUS_INVOICE";
+  const lastCarrierDiagnostic = diagnosticEntries.find(
+    ({ diagnostic }) => diagnostic.phase === "carrier_request",
+  );
+  const icaroFreights =
+    ambiguousIcaro &&
+    lastCarrierDiagnostic?.diagnostic.response?.carrier === "ICARO"
+      ? lastCarrierDiagnostic.diagnostic.response
+      : undefined;
   const revisions = await db.auditLog.findMany({
     where: { entityId: s.id, action: "SHIPMENT_UPDATE" },
     orderBy: { createdAt: "desc" },
@@ -141,9 +151,11 @@ export default async function Detail({
             {s.lastSyncError && (
               <div className="error" role="alert">
                 <strong>
-                  {s.lastSyncError === "NOT_FOUND"
-                    ? notFoundLabel
-                    : `Última falha registrada: ${s.lastSyncError}.`}
+                  {ambiguousIcaro
+                    ? "Mais de um frete encontrado na Ícaro."
+                    : s.lastSyncError === "NOT_FOUND"
+                      ? notFoundLabel
+                      : `Última falha registrada: ${s.lastSyncError}.`}
                 </strong>{" "}
                 Últimos dados preservados.
                 {s.lastSyncError === "NOT_FOUND" && (
@@ -159,6 +171,60 @@ export default async function Detail({
               </div>
             )}
           </div>
+          {ambiguousIcaro && (
+            <section className="card mb-4">
+              <h2>Fretes retornados pela Ícaro</h2>
+              {icaroFreights ? (
+                <>
+                  <p>
+                    {icaroFreights.freightCount} fretes na consulta de{" "}
+                    {dateTime(lastCarrierDiagnostic?.createdAt)}. Compare o
+                    CT-e, as movimentações e a previsão com a consulta na
+                    transportadora.
+                  </p>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Frete</th>
+                          <th>CT-e</th>
+                          <th>Último status identificado</th>
+                          <th>Última ocorrência</th>
+                          <th>Previsão</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {icaroFreights.freights.map((freight, index) => (
+                          <tr key={freight.id ?? index}>
+                            <td>{freight.id ?? "—"}</td>
+                            <td>{freight.cte ?? "—"}</td>
+                            <td>
+                              {statusLabels[freight.status]} ·{" "}
+                              {dateTime(freight.statusAt)}
+                            </td>
+                            <td>{dateTime(freight.lastOccurrenceAt)}</td>
+                            <td>{dateOnly(freight.forecast)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {icaroFreights.freightCount >
+                    icaroFreights.freights.length && (
+                    <p>
+                      Exibindo {icaroFreights.freights.length} fretes da
+                      consulta.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p>
+                  Clique em Atualizar rastreamento para consultar os detalhes
+                  dos fretes.
+                </p>
+              )}
+            </section>
+          )}
           <ShipmentActions
             id={s.id}
             version={s.version}

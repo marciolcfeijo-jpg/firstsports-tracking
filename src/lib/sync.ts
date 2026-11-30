@@ -243,7 +243,9 @@ export async function syncShipment(
     return {
       ok: false,
       code,
-      ...(e instanceof CarrierError && e.responseDiagnostics
+      ...(e instanceof CarrierError &&
+      e.responseDiagnostics &&
+      e.responseDiagnostics.carrier !== "ICARO"
         ? { responseDiagnostics: e.responseDiagnostics }
         : {}),
     };

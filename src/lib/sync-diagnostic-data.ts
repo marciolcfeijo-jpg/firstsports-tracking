@@ -1,4 +1,7 @@
-import { alfaDiagnosticFieldNames } from "../../integrations/carriers/types";
+import {
+  alfaDiagnosticFieldNames,
+  icaroAmbiguitySchema,
+} from "../../integrations/carriers/types";
 import { z } from "zod";
 const allowedFields = new Set([
   ...alfaDiagnosticFieldNames,
@@ -23,6 +26,7 @@ export const syncDiagnosticSchema = z.object({
   code: z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/),
   response: z
     .union([
+      icaroAmbiguitySchema,
       z.object({
         carrier: z.literal("CORREIOS"),
         operation: z.enum(["token", "tracking"]),
