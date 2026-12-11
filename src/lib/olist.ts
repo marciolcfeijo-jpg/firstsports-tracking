@@ -43,8 +43,8 @@ async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   fetcher: typeof fetch,
+  token?: string,
 ) {
-  const token = process.env.OLIST_API_TOKEN?.trim();
   if (!token) throw new CarrierError("OLIST_TOKEN_MISSING", false);
 
   const body = await carrierRequest(
@@ -60,18 +60,26 @@ async function request<T>(
   return parsed.data;
 }
 
-export function listOlistOrders(offset: number, fetcher = fetch) {
+export function listOlistOrders(
+  offset: number,
+  fetcher = fetch,
+  token = process.env.OLIST_API_TOKEN?.trim(),
+) {
   const query = new URLSearchParams({
     offset: String(offset),
     limit: String(olistPageSize),
   });
-  return request("/pedidos?" + query, listSchema, fetcher);
+  return request("/pedidos?" + query, listSchema, fetcher, token);
 }
 
-export async function getOlistOrder(id: number, fetcher = fetch) {
+export async function getOlistOrder(
+  id: number,
+  fetcher = fetch,
+  token = process.env.OLIST_API_TOKEN?.trim(),
+) {
   if (!Number.isSafeInteger(id) || id <= 0)
     throw new CarrierError("INVALID_OLIST_ORDER_ID", false);
-  const order = await request("/pedidos/" + id, detailSchema, fetcher);
+  const order = await request("/pedidos/" + id, detailSchema, fetcher, token);
   if (order.id !== id) throw new CarrierError("INVALID_OLIST_RESPONSE", false);
   return order;
 }

@@ -247,3 +247,9 @@ model BulkSync {
   leaseToken      String?
   updatedAt       DateTime @updatedAt
 }
+
+model OlistConnection {
+  id        String   @id
+  tokens    String
+  expiresAt DateTime
+}

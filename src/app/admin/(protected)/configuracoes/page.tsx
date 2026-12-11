@@ -14,7 +14,8 @@ export default async function Settings() {
     "CORREIOS_USERNAME",
     "CORREIOS_ACCESS_CODE",
     "CORREIOS_POSTING_CARD",
-    "OLIST_API_TOKEN",
+    "OLIST_CLIENT_ID",
+    "OLIST_CLIENT_SECRET",
   ];
   return (
     <>
