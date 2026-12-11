@@ -199,3 +199,39 @@ it.each([
     }
   },
 );
+
+it.each([
+  { msgs: ["SRO-019: PRIVATE_REMOTE_ERROR"], expected: "SRO-019" },
+  { msgs: ["PRIVATE_REMOTE_ERROR"], expected: undefined },
+  { msgs: ["SRO-019: PRIVATE", "SRO-020: PRIVATE"], expected: undefined },
+  { msgs: ["SRO-019: " + "PRIVATE".repeat(3000)], expected: undefined },
+])(
+  "preserves only an unambiguous SRO code on HTTP 400",
+  async ({ msgs, expected }) => {
+    configure();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ token: "PRIVATE_TOKEN" }))
+      .mockResolvedValueOnce(Response.json({ msgs }, { status: 400 }));
+    const error = await new CorreiosAdapter(fetcher)
+      .trackShipment(input)
+      .catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      code: "UPSTREAM_HTTP_ERROR",
+      retryable: false,
+      responseDiagnostics: {
+        carrier: "CORREIOS",
+        operation: "tracking",
+        environment: "production",
+        httpStatus: 400,
+      },
+    });
+    if (expected)
+      expect(error).toHaveProperty(
+        "responseDiagnostics.providerCode",
+        expected,
+      );
+    else expect(error).not.toHaveProperty("responseDiagnostics.providerCode");
+    expect(JSON.stringify(error)).not.toContain("PRIVATE");
+  },
+);

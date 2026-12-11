@@ -148,7 +148,7 @@ export function ShipmentActions(p: Props) {
             </summary>
             <p>
               {responseDiagnostics.carrier === "CORREIOS"
-                ? "Etapa, ambiente e código HTTP da chamada. Nenhum token ou credencial é exibido."
+                ? "Etapa, ambiente, status HTTP e código SRO dos Correios, quando disponível."
                 : "Somente campos e tipos incompatíveis; nenhum valor da remessa ou credencial é exibido."}
             </p>
             <pre className="overflow-auto !my-3">
