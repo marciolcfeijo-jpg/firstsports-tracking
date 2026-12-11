@@ -1,5 +1,6 @@
 import {
   alfaDiagnosticFieldNames,
+  correiosErrorCodePattern,
   icaroAmbiguitySchema,
 } from "../../integrations/carriers/types";
 import { z } from "zod";
@@ -32,6 +33,7 @@ export const syncDiagnosticSchema = z.object({
         operation: z.enum(["token", "tracking"]),
         environment: z.enum(["production", "homologacao"]),
         httpStatus: z.number().int().min(400).max(599),
+        providerCode: z.string().regex(correiosErrorCodePattern).optional(),
       }),
       z.object({
         carrier: z.literal("ALFA"),

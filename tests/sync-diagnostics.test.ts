@@ -130,14 +130,16 @@ it("persists safe Correios HTTP context and strips unknown payload fields", asyn
       carrier: "CORREIOS",
       operation: "tracking",
       environment: "production",
-      httpStatus: 503,
+      httpStatus: 400,
+      providerCode: "SRO-019",
     }),
   );
   expect(diagnostic.response).toEqual({
     carrier: "CORREIOS",
     operation: "tracking",
     environment: "production",
-    httpStatus: 503,
+    httpStatus: 400,
+    providerCode: "SRO-019",
   });
   expect(create).toHaveBeenCalled();
   const safe = syncDiagnosticSchema.parse({

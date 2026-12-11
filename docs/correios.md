@@ -36,7 +36,7 @@ Erros: CREDENTIALS_MISSING (configuração), TRACKING_CODE_REQUIRED (código aus
 
 ## Diagnóstico HTTP
 
-Falhas HTTP dos Correios incluem no diagnóstico `response.carrier: CORREIOS`, `operation: token|tracking`, `environment: production|homologacao` e `httpStatus` numérico. A operação token corresponde à geração do Bearer via cartão de postagem; tracking corresponde à consulta SRO do objeto. O painel mostra e permite copiar esses campos, e o fluxo de auditoria existente os persiste.
+Falhas HTTP dos Correios incluem no diagnóstico `response.carrier: CORREIOS`, `operation: token|tracking`, `environment: production|homologacao` e `httpStatus` numérico. A operação token corresponde à geração do Bearer via cartão de postagem; tracking corresponde à consulta SRO do objeto. O painel mostra e permite copiar esses campos, e o fluxo de auditoria existente os persiste. Na consulta SRO com HTTP 400/422, o diagnóstico também inclui `providerCode` quando as mensagens JSON dos Correios identificam um único código no formato `SRO-000`.
 
 Não são registrados URL, objeto, documentos, cartão, cabeçalhos, token nem corpo/mensagem remota. Os códigos AUTH_FAILED (401/403), RATE_LIMITED (429), NOT_FOUND (404) e UPSTREAM_HTTP_ERROR (demais erros HTTP) continuam compatíveis com as políticas existentes de tentativa. O contexto adicional é opcional e usado somente pelos Correios; não altera os demais conectores. Erros de rede/timeout sem resposta HTTP não recebem um status inventado.
 

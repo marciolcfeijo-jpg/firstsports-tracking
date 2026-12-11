@@ -71,6 +71,7 @@ export interface CarrierTrackingAdapter {
   normalizeEvents(payload: unknown): TrackingEvent[];
   healthCheck(): Promise<{ ok: boolean; reason?: string }>;
 }
+export const correiosErrorCodePattern = /^SRO-\d{3}$/;
 export type CorreiosRequestContext = {
   carrier: "CORREIOS";
   operation: "token" | "tracking";
@@ -99,7 +100,7 @@ export const icaroAmbiguitySchema = z.object({
     .max(10),
 });
 export type CarrierResponseDiagnostics =
-  | (CorreiosRequestContext & { httpStatus: number })
+  | (CorreiosRequestContext & { httpStatus: number; providerCode?: string })
   | z.infer<typeof icaroAmbiguitySchema>
   | {
       carrier: "ALFA";
