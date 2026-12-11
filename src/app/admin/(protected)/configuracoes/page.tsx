@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requirePageAdmin } from "@/lib/page-auth";
 export default async function Settings() {
   await requirePageAdmin(["ADMIN"]);
@@ -13,6 +14,7 @@ export default async function Settings() {
     "CORREIOS_USERNAME",
     "CORREIOS_ACCESS_CODE",
     "CORREIOS_POSTING_CARD",
+    "OLIST_API_TOKEN",
   ];
   return (
     <>
@@ -24,6 +26,9 @@ export default async function Settings() {
             exibido.
           </p>
         </div>
+        <Link className="button secondary" href="/admin/pedidos/olist">
+          Consultar pedidos da Olist
+        </Link>
       </div>
       <div className="card">
         <h3>Configuração do servidor</h3>

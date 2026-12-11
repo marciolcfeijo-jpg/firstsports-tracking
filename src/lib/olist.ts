@@ -1,0 +1,87 @@
+import { z } from "zod";
+import { carrierRequest } from "../../integrations/carriers/http";
+import { CarrierError } from "../../integrations/carriers/types";
+
+const base = "https://api.tiny.com.br/public-api/v3";
+export const olistPageSize = 20;
+
+const orderSchema = z.object({
+  id: z.number().int().positive(),
+  numeroPedido: z.number().int(),
+  ecommerce: z
+    .object({
+      nome: z.string().nullish(),
+      canalVenda: z.string().nullish(),
+      numeroPedidoEcommerce: z.string().nullish(),
+    })
+    .nullish(),
+  transportador: z
+    .object({
+      nome: z.string().nullish(),
+      codigoRastreamento: z.string().nullish(),
+      urlRastreamento: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+const listSchema = z.object({
+  itens: z.array(orderSchema),
+  paginacao: z.object({ total: z.number().int().nonnegative() }),
+});
+
+const detailSchema = orderSchema.extend({
+  notaFiscal: z
+    .object({
+      numero: z.string().nullish(),
+      serie: z.string().nullish(),
+      chaveAcesso: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+async function request<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  fetcher: typeof fetch,
+) {
+  const token = process.env.OLIST_API_TOKEN?.trim();
+  if (!token) throw new CarrierError("OLIST_TOKEN_MISSING", false);
+
+  const body = await carrierRequest(
+    base + path,
+    {
+      method: "GET",
+      headers: { Accept: "application/json", Authorization: "Bearer " + token },
+    },
+    fetcher,
+  );
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new CarrierError("INVALID_OLIST_RESPONSE", false);
+  return parsed.data;
+}
+
+export function listOlistOrders(offset: number, fetcher = fetch) {
+  const query = new URLSearchParams({
+    offset: String(offset),
+    limit: String(olistPageSize),
+  });
+  return request("/pedidos?" + query, listSchema, fetcher);
+}
+
+export async function getOlistOrder(id: number, fetcher = fetch) {
+  if (!Number.isSafeInteger(id) || id <= 0)
+    throw new CarrierError("INVALID_OLIST_ORDER_ID", false);
+  const order = await request("/pedidos/" + id, detailSchema, fetcher);
+  if (order.id !== id) throw new CarrierError("INVALID_OLIST_RESPONSE", false);
+  return order;
+}
+
+export function olistTrackingUrl(value?: string | null) {
+  try {
+    const url = new URL(value ?? "");
+    if (url.protocol === "https:" && !url.username && !url.password)
+      return url.href;
+  } catch {
+    return undefined;
+  }
+}
