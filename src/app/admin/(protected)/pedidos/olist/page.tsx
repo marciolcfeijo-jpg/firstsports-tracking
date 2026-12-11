@@ -1,3 +1,4 @@
+import { OlistConnectButton } from "./connect-button";
 import Link from "next/link";
 import { CarrierError } from "../../../../../../integrations/carriers/types";
 import { db } from "@/lib/db";
@@ -94,20 +95,10 @@ export default async function OlistOrders({
         </Link>
       </div>
       <div className="card">
-        <form method="post" action="/api/admin/olist/connect">
-          <button className="button" type="submit">
-            Conectar com a Olist
-          </button>
-        </form>
+        <OlistConnectButton />
         {params.conexao === "ok" && (
           <p role="status">
             Olist autorizada. Clique em Listar pedidos para verificar a conexão.
-          </p>
-        )}
-        {params.conexao === "inicio-falhou" && (
-          <p className="notice" role="alert">
-            Não foi possível iniciar a autorização. Confira OLIST_CLIENT_ID,
-            OLIST_CLIENT_SECRET e APP_URL na hospedagem.
           </p>
         )}
         {params.conexao === "autorizacao-falhou" && (
