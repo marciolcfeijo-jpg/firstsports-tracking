@@ -26,6 +26,33 @@ const errors: Record<string, string> = {
   INVALID_OLIST_ORDER_ID: "Informe o ID numérico do pedido na Olist.",
 };
 
+const callbackErrors = new Map([
+  [
+    "sessao-invalida",
+    "O portal não conseguiu validar a sessão de administrador. Entre novamente e clique em Conectar com a Olist.",
+  ],
+  [
+    "estado-invalido",
+    "Não foi possível validar o retorno no navegador. Abra a conexão e conclua a autorização na mesma aba.",
+  ],
+  [
+    "olist-recusou",
+    "A Olist retornou sem autorizar o aplicativo. Confira a autorização na sua conta e tente novamente.",
+  ],
+  [
+    "codigo-ausente",
+    "A Olist voltou ao portal sem um código de autorização utilizável.",
+  ],
+  [
+    "troca-token-falhou",
+    "O portal recebeu o código de autorização, mas não conseguiu trocá-lo por um token. Confira se o Client ID e o Client Secret são do mesmo aplicativo e estão no ambiente Production da Vercel.",
+  ],
+  [
+    "salvar-conexao-falhou",
+    "O portal recebeu o token da Olist, mas não conseguiu salvar a conexão. Confira a migração OlistConnection e a permissão de acesso do banco de produção.",
+  ],
+]);
+
 export default async function OlistOrders({
   searchParams,
 }: {
@@ -37,6 +64,7 @@ export default async function OlistOrders({
 }) {
   const admin = await requirePageAdmin(["ADMIN"]);
   const params = await searchParams;
+  const connectionError = callbackErrors.get(params.conexao ?? "");
   const offset =
     typeof params.offset === "string" ? Number(params.offset) : NaN;
   let list: Awaited<ReturnType<typeof listOlistOrders>> | undefined;
@@ -101,10 +129,9 @@ export default async function OlistOrders({
             Olist autorizada. Clique em Listar pedidos para verificar a conexão.
           </p>
         )}
-        {params.conexao === "autorizacao-falhou" && (
+        {connectionError && (
           <p className="notice" role="alert">
-            A autorização não foi concluída. Confira a URL de redirecionamento
-            no aplicativo da Olist e tente novamente.
+            {connectionError}
           </p>
         )}
       </div>

@@ -22,8 +22,7 @@ function storedConnection(
   };
 }
 
-export async function connectOlist(code: string) {
-  const result = await exchangeOlistToken({ code });
+export async function saveOlistConnection(result: TokenResponse) {
   const data = storedConnection(result);
   await db.olistConnection.upsert({
     where: { id: connectionId },
