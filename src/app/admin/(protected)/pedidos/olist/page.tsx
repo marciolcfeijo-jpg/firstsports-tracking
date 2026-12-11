@@ -7,13 +7,16 @@ import {
   olistPageSize,
   olistTrackingUrl,
 } from "@/lib/olist";
+import { olistAccessToken } from "@/lib/olist-connection";
 import { requirePageAdmin } from "@/lib/page-auth";
 import { HttpError, rateLimit } from "@/lib/security";
 
 const route = "/admin/pedidos/olist";
 const errors: Record<string, string> = {
   OLIST_TOKEN_MISSING:
-    "Configure OLIST_API_TOKEN na hospedagem e publique novamente.",
+    "Clique em Conectar com a Olist para autorizar o aplicativo.",
+  OLIST_RECONNECT:
+    "A autorização expirou. Clique em Conectar com a Olist novamente.",
   AUTH_FAILED: "A Olist recusou o token ou a permissão de leitura de Pedidos.",
   NOT_FOUND: "Pedido não encontrado na Olist.",
   RATE_LIMITED: "A Olist limitou as consultas. Tente novamente em instantes.",
@@ -27,6 +30,7 @@ export default async function OlistOrders({
 }: {
   searchParams: Promise<{
     offset?: string | string[];
+    conexao?: string;
     pedido?: string | string[];
   }>;
 }) {
@@ -43,9 +47,13 @@ export default async function OlistOrders({
       if (params.pedido !== undefined) {
         if (typeof params.pedido !== "string" || !/^\d+$/.test(params.pedido))
           throw new CarrierError("INVALID_OLIST_ORDER_ID", false);
-        order = await getOlistOrder(Number(params.pedido));
+        order = await getOlistOrder(
+          Number(params.pedido),
+          fetch,
+          await olistAccessToken(),
+        );
       } else if (Number.isSafeInteger(offset) && offset >= 0) {
-        list = await listOlistOrders(offset);
+        list = await listOlistOrders(offset, fetch, await olistAccessToken());
       } else {
         failure = "Página de pedidos inválida.";
       }
@@ -84,6 +92,30 @@ export default async function OlistOrders({
         >
           Listar pedidos
         </Link>
+      </div>
+      <div className="card">
+        <form method="post" action="/api/admin/olist/connect">
+          <button className="button" type="submit">
+            Conectar com a Olist
+          </button>
+        </form>
+        {params.conexao === "ok" && (
+          <p role="status">
+            Olist autorizada. Clique em Listar pedidos para verificar a conexão.
+          </p>
+        )}
+        {params.conexao === "inicio-falhou" && (
+          <p className="notice" role="alert">
+            Não foi possível iniciar a autorização. Confira OLIST_CLIENT_ID,
+            OLIST_CLIENT_SECRET e APP_URL na hospedagem.
+          </p>
+        )}
+        {params.conexao === "autorizacao-falhou" && (
+          <p className="notice" role="alert">
+            A autorização não foi concluída. Confira a URL de redirecionamento
+            no aplicativo da Olist e tente novamente.
+          </p>
+        )}
       </div>
       <form className="card" action={route} method="get">
         <label htmlFor="olist-pedido">ID do pedido na Olist</label>
