@@ -1,3 +1,4 @@
+import { olistTrackingUrl } from "./olist";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
@@ -183,7 +184,8 @@ export function publicShipment(
     invoices: s.invoices.map((i) => ({ number: i.number, series: i.series })),
     carrier: s.carrier.name,
     cte: s.cte,
-    trackingCode: s.trackingCode,
+    trackingCode: s.trackingCode || s.olistTrackingCode,
+    trackingUrl: olistTrackingUrl(s.olistTrackingUrl),
     proofOfDeliveryUrl: s.proofOfDeliveryUrl,
     status: s.status,
     estimatedDelivery: s.estimatedDelivery,

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { OrderInvoiceSyncForm } from "./zenlog/order-invoice-sync-form";
 import {
   agedOrdersWithoutShipments,
@@ -31,6 +32,8 @@ export default async function Orders({
     page?: string | string[];
     origem?: string | string[];
     nf?: string | string[];
+    canal?: string | string[];
+    rastreio?: string | string[];
   }>;
 }) {
   const user = await requirePageAdmin();
@@ -42,6 +45,8 @@ export default async function Orders({
     page: pageParam,
     origem,
     nf,
+    canal,
+    rastreio,
   } = await searchParams;
   const filter = pendingOrderFilter(pending);
   const days =
@@ -63,6 +68,17 @@ export default async function Orders({
       : undefined;
   const source = days ? null : zenlogOrderSource(origem);
   const invoiceLink = !days && (nf === "sem" || nf === "com") ? nf : undefined;
+  const channel =
+    !days && typeof canal === "string" ? canal.trim().slice(0, 120) : "";
+  const tracking =
+    !days && (rastreio === "com" || rastreio === "sem") ? rastreio : undefined;
+  const hasTracking: Prisma.ShipmentWhereInput = {
+    OR: [
+      { trackingCode: { not: null }, NOT: { trackingCode: "" } },
+      { olistTrackingCode: { not: null }, NOT: { olistTrackingCode: "" } },
+      { olistTrackingUrl: { not: null }, NOT: { olistTrackingUrl: "" } },
+    ],
+  };
   const skip = (page - 1) * pageSize;
   const ids = source
     ? await zenlogOrderPage(
@@ -72,6 +88,8 @@ export default async function Orders({
         pageSize + 1,
         invoiceNumber,
         invoiceLink,
+        channel,
+        tracking,
       )
     : null;
   const orders = await db.order.findMany({
@@ -101,9 +119,22 @@ export default async function Orders({
             },
           }
         : {}),
-      ...(days
-        ? { AND: [agedOrdersWithoutShipments(new Date(), days, filter)] }
-        : {}),
+      AND: [
+        ...(days ? [agedOrdersWithoutShipments(new Date(), days, filter)] : []),
+        ...(!ids && channel
+          ? [{ shipments: { some: { olistSalesChannel: channel } } }]
+          : []),
+        ...(!ids && tracking
+          ? [
+              {
+                shipments:
+                  tracking === "com"
+                    ? { some: hasTracking }
+                    : { none: hasTracking },
+              },
+            ]
+          : []),
+      ],
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
@@ -121,6 +152,7 @@ export default async function Orders({
       shipments: {
         select: {
           status: true,
+          olistSalesChannel: true,
           seller: { select: { email: true } },
           invoices: { select: { id: true, number: true, series: true } },
         },
@@ -129,6 +161,14 @@ export default async function Orders({
     take: pageSize + 1,
     skip: ids ? 0 : skip,
   });
+
+  const channels = days
+    ? []
+    : await db.shipment.groupBy({
+        by: ["olistSalesChannel"],
+        where: { olistSalesChannel: { not: null } },
+        orderBy: { olistSalesChannel: "asc" },
+      });
 
   const visibleOrders = orders.slice(0, pageSize);
   const zenlog = await zenlogOrderSummaries(
@@ -142,6 +182,8 @@ export default async function Orders({
     if (filter) query.set("pending", filter);
     if (source) query.set("origem", source);
     if (invoiceLink) query.set("nf", invoiceLink);
+    if (channel) query.set("canal", channel);
+    if (tracking) query.set("rastreio", tracking);
     return "?" + query;
   }
 
@@ -165,6 +207,11 @@ export default async function Orders({
           {(user.role === "ADMIN" || user.role === "OPERATOR") && (
             <Link className="button" href="/admin/pedidos/zenlog">
               Consultar e importar do ZenLOG
+            </Link>
+          )}
+          {user.role === "ADMIN" && (
+            <Link className="button secondary" href="/admin/pedidos/olist">
+              Vincular rastreio Olist
             </Link>
           )}
           {user.role !== "VIEWER" && (
@@ -204,8 +251,34 @@ export default async function Orders({
             </select>
           </label>
         )}
+        {!days && (
+          <>
+            <label className="field">
+              Canal de venda
+              <select name="canal" defaultValue={channel}>
+                <option value="">Todos os canais</option>
+                {channels.map(
+                  ({ olistSalesChannel }) =>
+                    olistSalesChannel && (
+                      <option key={olistSalesChannel} value={olistSalesChannel}>
+                        {olistSalesChannel}
+                      </option>
+                    ),
+                )}
+              </select>
+            </label>
+            <label className="field">
+              Rastreio
+              <select name="rastreio" defaultValue={tracking ?? ""}>
+                <option value="">Todos</option>
+                <option value="com">Com código ou link</option>
+                <option value="sem">Sem código e sem link</option>
+              </select>
+            </label>
+          </>
+        )}
         <button className="button">Filtrar</button>
-        {!days && (source || number || invoiceLink) && (
+        {!days && (source || number || invoiceLink || channel || tracking) && (
           <Link href="/admin/pedidos">Limpar filtros</Link>
         )}
       </form>
@@ -216,6 +289,7 @@ export default async function Orders({
               <tr>
                 <th>Pedido</th>
                 <th>Cliente</th>
+                <th>Canal</th>
                 <th>NF</th>
                 <th>Status no portal</th>
                 <th>ZenLOG</th>
@@ -269,6 +343,15 @@ export default async function Orders({
                           ? "Vendedor vinculado: " + sellers.join(", ")
                           : "Sem vendedor vinculado"}
                       </small>
+                    </td>
+                    <td>
+                      {[
+                        ...new Set(
+                          order.shipments
+                            .map((item) => item.olistSalesChannel)
+                            .filter(Boolean),
+                        ),
+                      ].join(", ") || "—"}
                     </td>
                     <td>
                       {listedInvoices.length

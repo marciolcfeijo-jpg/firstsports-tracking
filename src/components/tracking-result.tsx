@@ -71,6 +71,18 @@ export function TrackingResult({ shipment: s }: { shipment: Shipment }) {
                 registrada foi preservada.
               </div>
             )}
+            {s.trackingUrl && (
+              <p className="mt-4">
+                <a
+                  className="button secondary"
+                  href={s.trackingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Acompanhar entrega ↗
+                </a>
+              </p>
+            )}
             <hr className="border-slate-100 my-6" />
             <dl className="data-list">
               <div>

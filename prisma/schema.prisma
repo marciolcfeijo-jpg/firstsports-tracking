@@ -108,6 +108,10 @@ model Shipment {
   senderDocument     String
   payerDocument      String?
   trackingCode       String?
+  olistOrderId       String?
+  olistSalesChannel  String?
+  olistTrackingCode  String?
+  olistTrackingUrl   String?
   cte                String?
   issuedAt           DateTime
   estimatedDelivery  DateTime?
@@ -128,6 +132,7 @@ model Shipment {
   updatedAt          DateTime          @updatedAt
 
   @@index([status, nextSyncAt])
+  @@index([olistSalesChannel])
   @@index([orderId])
   @@index([sellerId])
 }

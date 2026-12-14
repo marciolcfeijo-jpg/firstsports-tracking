@@ -34,6 +34,8 @@ export async function zenlogOrderPage(
   take: number,
   invoiceNumber?: string,
   invoiceLink?: "sem" | "com",
+  channel?: string,
+  tracking?: "sem" | "com",
 ) {
   const condition =
     source === "novos"
@@ -59,10 +61,27 @@ export async function zenlogOrderPage(
       : invoiceLink === "com"
         ? Prisma.sql`AND ${hasInvoice}`
         : Prisma.empty;
+  const channelFilter = channel
+    ? Prisma.sql`AND EXISTS (
+    SELECT 1 FROM "Shipment" s WHERE s."orderId" = o.id AND s."olistSalesChannel" = ${channel}
+  )`
+    : Prisma.empty;
+  const trackingExists = Prisma.sql`EXISTS (
+    SELECT 1 FROM "Shipment" s WHERE s."orderId" = o.id
+    AND (s."trackingCode" <> '' OR s."olistTrackingCode" <> '' OR s."olistTrackingUrl" <> '')
+  )`;
+  const trackingFilter =
+    tracking === "com"
+      ? Prisma.sql`AND ${trackingExists}`
+      : tracking === "sem"
+        ? Prisma.sql`AND NOT ${trackingExists}`
+        : Prisma.empty;
   const matches = await db.$queryRaw<{ id: string }[]>`
     SELECT o.id FROM "Order" o
     WHERE ${condition}
       ${invoiceLinkFilter}
+      ${channelFilter}
+      ${trackingFilter}
       ${number ? Prisma.sql`AND (o.number = ${number} ${invoiceMatch})` : Prisma.empty}
     ORDER BY o."createdAt" DESC, o.id DESC OFFSET ${skip} LIMIT ${take}
   `;

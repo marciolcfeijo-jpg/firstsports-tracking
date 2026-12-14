@@ -101,6 +101,14 @@ export default async function Detail({
         <div>
           <div className="card">
             <h3>Informações de transporte</h3>
+            {s.olistOrderId && (
+              <p className="small">
+                Rastreio Olist
+                {s.olistSalesChannel ? " · " + s.olistSalesChannel : ""}
+                {s.olistTrackingCode ? " · " + s.olistTrackingCode : ""}
+              </p>
+            )}
+
             <dl className="data-list">
               <div>
                 <dt>Vendedor / representante</dt>
