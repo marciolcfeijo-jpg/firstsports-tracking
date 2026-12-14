@@ -93,3 +93,20 @@ export function olistTrackingUrl(value?: string | null) {
     return undefined;
   }
 }
+
+export function olistShipmentData(order: z.infer<typeof detailSchema>) {
+  const accessKey = order.notaFiscal?.chaveAcesso?.trim();
+  if (!accessKey || !/^\d{44}$/.test(accessKey)) return null;
+  return {
+    accessKey,
+    olistOrderId: String(order.id),
+    olistSalesChannel:
+      order.ecommerce?.canalVenda?.trim().slice(0, 120) ||
+      order.ecommerce?.nome?.trim().slice(0, 120) ||
+      undefined,
+    olistTrackingCode:
+      order.transportador?.codigoRastreamento?.trim().slice(0, 120) ||
+      undefined,
+    olistTrackingUrl: olistTrackingUrl(order.transportador?.urlRastreamento),
+  };
+}

@@ -1,3 +1,4 @@
+import { LinkOlistShipmentForm } from "./link-shipment-form";
 import { OlistConnectButton } from "./connect-button";
 import Link from "next/link";
 import { CarrierError } from "../../../../../../integrations/carriers/types";
@@ -13,6 +14,19 @@ import { requirePageAdmin } from "@/lib/page-auth";
 import { HttpError, rateLimit } from "@/lib/security";
 
 const route = "/admin/pedidos/olist";
+const linkMessages = new Map([
+  [
+    "ok",
+    "Remessa vinculada. Os dados de rastreio disponíveis já podem aparecer no portal do cliente.",
+  ],
+  ["erro", "Não foi possível atualizar a remessa pela Olist. Tente novamente."],
+  ["sem-remessa", "Não há remessa cadastrada com a chave desta NF-e."],
+  ["sem-chave", "Este pedido da Olist ainda não tem uma chave de NF-e válida."],
+  [
+    "conflito",
+    "A remessa mudou ou já está vinculada a outro pedido da Olist. Revise o vínculo antes de tentar novamente.",
+  ],
+]);
 const errors: Record<string, string> = {
   OLIST_TOKEN_MISSING:
     "Clique em Conectar com a Olist para autorizar o aplicativo.",
@@ -32,6 +46,7 @@ export default async function OlistOrders({
   searchParams: Promise<{
     offset?: string | string[];
     conexao?: string;
+    vinculo?: string;
     pedido?: string | string[];
   }>;
 }) {
@@ -72,7 +87,10 @@ export default async function OlistOrders({
     key && /^\d{44}$/.test(key)
       ? await db.shipmentInvoice.findUnique({
           where: { accessKey: key },
-          select: { shipmentId: true },
+          select: {
+            shipmentId: true,
+            shipment: { select: { olistOrderId: true } },
+          },
         })
       : null;
   const trackingUrl = olistTrackingUrl(order?.transportador?.urlRastreamento);
@@ -83,7 +101,8 @@ export default async function OlistOrders({
         <div>
           <h1>Pedidos da Olist</h1>
           <p>
-            Consulte notas fiscais e dados de expedição em modo somente leitura.
+            Consulte os pedidos e vincule o rastreio a uma remessa do portal
+            pela chave da NF-e.
           </p>
         </div>
         <Link
@@ -149,10 +168,35 @@ export default async function OlistOrders({
               </a>
             </p>
           )}
-          {existingInvoice && (
-            <Link href={"/admin/remessas/" + existingInvoice.shipmentId}>
-              Abrir remessa vinculada pela chave da NF-e
-            </Link>
+          {linkMessages.has(params.vinculo ?? "") && (
+            <p role="status" className="notice">
+              {linkMessages.get(params.vinculo ?? "")}
+            </p>
+          )}
+          {existingInvoice ? (
+            <>
+              <p>
+                <Link href={"/admin/remessas/" + existingInvoice.shipmentId}>
+                  Abrir remessa da NF-e
+                </Link>
+              </p>
+              {existingInvoice.shipment.olistOrderId &&
+              existingInvoice.shipment.olistOrderId !== String(order.id) ? (
+                <p className="notice">
+                  A remessa já está vinculada a outro pedido da Olist.
+                </p>
+              ) : (
+                <LinkOlistShipmentForm
+                  orderId={order.id}
+                  linked={!!existingInvoice.shipment.olistOrderId}
+                />
+              )}
+            </>
+          ) : (
+            <p className="small">
+              Nenhuma remessa do portal encontrada pela chave da NF-e deste
+              pedido.
+            </p>
           )}
         </section>
       )}

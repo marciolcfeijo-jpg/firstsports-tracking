@@ -3,6 +3,7 @@ import {
   getOlistOrder,
   listOlistOrders,
   olistTrackingUrl,
+  olistShipmentData,
 } from "../src/lib/olist";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -71,4 +72,27 @@ it("only turns HTTPS tracking URLs without credentials into links", () => {
   expect(
     olistTrackingUrl("https://user:pass@tracking.example.test/"),
   ).toBeUndefined();
+});
+
+it("prepares a link using the exact invoice key and preserves missing tracking data", () => {
+  const order = {
+    id: 7,
+    numeroPedido: 23,
+    ecommerce: { canalVenda: " Loja própria " },
+    notaFiscal: { chaveAcesso: "1".repeat(44) },
+    transportador: {
+      codigoRastreamento: " OBJECT ",
+      urlRastreamento: "http://unsafe.test",
+    },
+  };
+  expect(olistShipmentData(order)).toEqual({
+    accessKey: "1".repeat(44),
+    olistOrderId: "7",
+    olistSalesChannel: "Loja própria",
+    olistTrackingCode: "OBJECT",
+    olistTrackingUrl: undefined,
+  });
+  expect(
+    olistShipmentData({ ...order, notaFiscal: { chaveAcesso: "123" } }),
+  ).toBeNull();
 });
