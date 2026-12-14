@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { shipmentSchema, type ShipmentInput } from "./validation";
 import { documentHash, HttpError, newToken, hashToken } from "./security";
-const zenlogShipmentSchema = shipmentSchema.extend({
+const integrationShipmentSchema = shipmentSchema.extend({
   cidade_destino: z.union([shipmentSchema.shape.cidade_destino, z.literal("")]),
   uf_destino: z.union([shipmentSchema.shape.uf_destino, z.literal("")]),
 });
@@ -14,11 +14,9 @@ export async function createShipment(
   actorId: string,
   tx: Prisma.TransactionClient = db,
   expectedOrderId?: string,
-  source?: "zenlog",
+  source?: "zenlog" | "olist",
 ) {
-  const data = (
-    source === "zenlog" ? zenlogShipmentSchema : shipmentSchema
-  ).parse(raw);
+  const data = (source ? integrationShipmentSchema : shipmentSchema).parse(raw);
   if (expectedOrderId) {
     const order = await tx.order.findFirst({
       where: {
@@ -135,7 +133,9 @@ export async function createShipment(
           dateOnly: true,
           occurredAt: new Date(data.data_emissao + "T15:00:00Z"),
           description:
-            "Nota fiscal cadastrada pela First Sports. Aguardando informações da transportadora.",
+            source === "olist"
+              ? "Nota fiscal cadastrada a partir da Olist."
+              : "Nota fiscal cadastrada pela First Sports. Aguardando informações da transportadora.",
           status: "INVOICED",
         },
       },
@@ -193,7 +193,8 @@ export function publicShipment(
     lastSyncedAt: s.lastSyncedAt,
     updatedAt: s.updatedAt,
     stale:
-      !s.lastSyncedAt || Date.now() - s.lastSyncedAt.getTime() > 6 * 3600000,
+      !(s.carrier.code === "OLIST" && s.status === "DELIVERED") &&
+      (!s.lastSyncedAt || Date.now() - s.lastSyncedAt.getTime() > 6 * 3600000),
     integrationError: !!s.lastSyncError,
     events: s.events.map((e) => ({
       id: e.id,

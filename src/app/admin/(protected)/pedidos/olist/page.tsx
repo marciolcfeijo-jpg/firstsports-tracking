@@ -9,6 +9,7 @@ import {
   listOlistOrders,
   olistPageSize,
   olistOrderStatus,
+  olistShipmentRegistration,
   olistTrackingUrl,
 } from "@/lib/olist";
 import { olistAccessToken } from "@/lib/olist-connection";
@@ -20,6 +21,14 @@ const linkMessages = new Map([
   [
     "ok",
     "Remessa vinculada. Os dados de rastreio disponíveis já podem aparecer no portal do cliente.",
+  ],
+  [
+    "cadastrada",
+    "Remessa cadastrada. O cliente já pode pesquisar pela NF e pelo CPF/CNPJ do destinatário.",
+  ],
+  [
+    "dados-incompletos",
+    "Confira a chave, o número, a série e a data de emissão da NF-e, além do nome e do CPF/CNPJ do destinatário no pedido da Olist.",
   ],
   ["erro", "Não foi possível atualizar a remessa pela Olist. Tente novamente."],
   ["sem-remessa", "Não há remessa cadastrada com a chave desta NF-e."],
@@ -115,6 +124,8 @@ export default async function OlistOrders({
           },
         })
       : null;
+  const registration =
+    order && key ? olistShipmentRegistration(order, key) : null;
   const trackingUrl = olistTrackingUrl(order?.transportador?.urlRastreamento);
 
   return (
@@ -222,10 +233,25 @@ export default async function OlistOrders({
               )}
             </>
           ) : (
-            <p className="small">
-              Nenhuma remessa do portal encontrada pela chave da NF-e deste
-              pedido.
-            </p>
+            <>
+              <p className="small">
+                Nenhuma remessa do portal encontrada pela chave da NF-e deste
+                pedido.
+              </p>
+              {registration ? (
+                <LinkOlistShipmentForm
+                  orderId={order.id}
+                  linked={false}
+                  create
+                />
+              ) : (
+                <p className="notice">
+                  {order.situacao === 2
+                    ? "Este pedido está cancelado na Olist."
+                    : "Para cadastrar, confira na Olist a NF-e emitida e o nome e o CPF/CNPJ do destinatário."}
+                </p>
+              )}
+            </>
           )}
         </section>
       )}

@@ -1,3 +1,4 @@
+import { issueDateSchema, validDocument, digits } from "./validation";
 import { z } from "zod";
 import { carrierRequest } from "../../integrations/carriers/http";
 import { CarrierError } from "../../integrations/carriers/types";
@@ -31,13 +32,32 @@ const listSchema = z.object({
   paginacao: z.object({ total: z.number().int().nonnegative() }),
 });
 
+const addressSchema = z.object({
+  municipio: z.string().nullish(),
+  uf: z.string().nullish(),
+});
+
 const detailSchema = orderSchema.extend({
   dataEnvio: z.string().nullish(),
+  cliente: z
+    .object({
+      nome: z.string().nullish(),
+      cpfCnpj: z.string().nullish(),
+      endereco: addressSchema.nullish(),
+    })
+    .nullish(),
+  enderecoEntrega: addressSchema
+    .extend({
+      nomeDestinatario: z.string().nullish(),
+      cpfCnpj: z.string().nullish(),
+    })
+    .nullish(),
   notaFiscal: z
     .object({
       numero: z.string().nullish(),
       serie: z.string().nullish(),
       chaveAcesso: z.string().nullish(),
+      dataEmissao: z.string().nullish(),
     })
     .nullish(),
 });
@@ -159,5 +179,70 @@ export function olistShipmentData(order: z.infer<typeof detailSchema>) {
       order.transportador?.codigoRastreamento?.trim().slice(0, 120) ||
       undefined,
     olistTrackingUrl: olistTrackingUrl(order.transportador?.urlRastreamento),
+  };
+}
+
+function invoiceDate(value?: string | null) {
+  const raw = value?.trim() ?? "";
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ]|$)/.exec(raw)?.[1];
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})(?: |$)/.exec(raw);
+  const parsed = issueDateSchema.safeParse(
+    iso ?? (br && `${br[3]}-${br[2]}-${br[1]}`),
+  );
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function olistShipmentRegistration(
+  order: z.infer<typeof detailSchema>,
+  accessKey: string,
+) {
+  if (!/^\d{44}$/.test(accessKey) || accessKey.slice(20, 22) !== "55")
+    return null;
+  const issuer = accessKey.slice(6, 20);
+  const series = Number(accessKey.slice(22, 25));
+  const number = Number(accessKey.slice(25, 34));
+  const fiscalNumber = order.notaFiscal?.numero?.trim();
+  const fiscalSeries = order.notaFiscal?.serie?.trim();
+  if (
+    !validDocument(issuer) ||
+    !number ||
+    !fiscalNumber ||
+    !/^\d{1,9}$/.test(fiscalNumber) ||
+    Number(fiscalNumber) !== number ||
+    !fiscalSeries ||
+    !/^\d{1,3}$/.test(fiscalSeries) ||
+    Number(fiscalSeries) !== series
+  )
+    return null;
+
+  const address = order.enderecoEntrega;
+  const customer = order.cliente;
+  const document = digits(
+    address?.cpfCnpj?.trim() || customer?.cpfCnpj?.trim() || "",
+  );
+  const name = address?.nomeDestinatario?.trim() || customer?.nome?.trim();
+  const issuedAt = invoiceDate(order.notaFiscal?.dataEmissao);
+  if (!validDocument(document) || !name || !issuedAt || order.situacao === 2)
+    return null;
+  return {
+    numero_pedido: String(order.numeroPedido),
+    numero_nf: String(number),
+    serie_nf: String(series),
+    cnpj_remetente: issuer,
+    cpf_cnpj_destinatario: document,
+    nome_cliente: name.slice(0, 120),
+    transportadora: "OLIST",
+    data_emissao: issuedAt,
+    chave_acesso_nf: accessKey,
+    cidade_destino: (
+      address?.municipio?.trim() ||
+      customer?.endereco?.municipio?.trim() ||
+      ""
+    ).slice(0, 120),
+    uf_destino: (
+      address?.uf?.trim() ||
+      customer?.endereco?.uf?.trim() ||
+      ""
+    ).toUpperCase(),
   };
 }
