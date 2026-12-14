@@ -4,6 +4,10 @@
   "buildCommand": "npm run build:vercel",
   "crons": [
     {
+      "path": "/api/internal/olist-import",
+      "schedule": "0 7 * * *"
+    },
+    {
       "path": "/api/internal/zenlog-pending",
       "schedule": "0 8 * * *"
     },

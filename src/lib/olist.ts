@@ -87,11 +87,15 @@ export function listOlistOrders(
   offset: number,
   fetcher = fetch,
   token = process.env.OLIST_API_TOKEN?.trim(),
+  filter?: { dataAtualizacao?: string; orderBy: "asc" | "desc" },
 ) {
   const query = new URLSearchParams({
     offset: String(offset),
     limit: String(olistPageSize),
   });
+  if (filter) query.set("orderBy", filter.orderBy);
+  if (filter?.dataAtualizacao)
+    query.set("dataAtualizacao", filter.dataAtualizacao);
   return request("/pedidos?" + query, listSchema, fetcher, token);
 }
 
