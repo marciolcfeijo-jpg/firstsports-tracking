@@ -1,9 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  findOlistOrderByNumber,
   getOlistOrder,
   listOlistOrders,
   olistTrackingUrl,
   olistShipmentData,
+  olistOrderStatus,
 } from "../src/lib/olist";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -95,4 +97,44 @@ it("prepares a link using the exact invoice key and preserves missing tracking d
   expect(
     olistShipmentData({ ...order, notaFiscal: { chaveAcesso: "123" } }),
   ).toBeNull();
+});
+
+it("looks up the displayed order number before fetching details by internal ID", async () => {
+  const order = {
+    id: 73142,
+    numeroPedido: 29009,
+    situacao: 6,
+    dataEnvio: "2026-12-01 08:23:04",
+  };
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ itens: [order], paginacao: { total: 1 } }),
+    )
+    .mockResolvedValueOnce(Response.json(order));
+
+  await expect(
+    findOlistOrderByNumber(29009, fetcher, "synthetic-token"),
+  ).resolves.toEqual(order);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.tiny.com.br/public-api/v3/pedidos?numero=29009&offset=0&limit=20",
+    "https://api.tiny.com.br/public-api/v3/pedidos/73142",
+  ]);
+  expect(olistOrderStatus(order.situacao)).toBe("Entregue");
+});
+
+it("rejects ambiguous matches without fetching details", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      itens: [
+        { id: 1, numeroPedido: 29009 },
+        { id: 2, numeroPedido: 29009 },
+      ],
+      paginacao: { total: 2 },
+    }),
+  );
+  await expect(
+    findOlistOrderByNumber(29009, fetcher, "synthetic-token"),
+  ).rejects.toThrow("AMBIGUOUS_OLIST_ORDER_NUMBER");
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

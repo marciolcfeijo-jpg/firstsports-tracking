@@ -4,9 +4,11 @@ import Link from "next/link";
 import { CarrierError } from "../../../../../../integrations/carriers/types";
 import { db } from "@/lib/db";
 import {
+  findOlistOrderByNumber,
   getOlistOrder,
   listOlistOrders,
   olistPageSize,
+  olistOrderStatus,
   olistTrackingUrl,
 } from "@/lib/olist";
 import { olistAccessToken } from "@/lib/olist-connection";
@@ -37,6 +39,10 @@ const errors: Record<string, string> = {
   RATE_LIMITED: "A Olist limitou as consultas. Tente novamente em instantes.",
   INVALID_OLIST_RESPONSE:
     "A resposta da Olist não corresponde ao formato esperado.",
+  INVALID_OLIST_ORDER_NUMBER:
+    "Informe o número do pedido como aparece na Olist.",
+  AMBIGUOUS_OLIST_ORDER_NUMBER:
+    "A busca retornou mais de um resultado para esse número. Abra o pedido correspondente na lista.",
   INVALID_OLIST_ORDER_ID: "Informe o ID numérico do pedido na Olist.",
 };
 
@@ -48,6 +54,7 @@ export default async function OlistOrders({
     conexao?: string;
     vinculo?: string;
     pedido?: string | string[];
+    numero?: string | string[];
   }>;
 }) {
   const admin = await requirePageAdmin(["ADMIN"]);
@@ -57,10 +64,25 @@ export default async function OlistOrders({
   let list: Awaited<ReturnType<typeof listOlistOrders>> | undefined;
   let order: Awaited<ReturnType<typeof getOlistOrder>> | undefined;
   let failure: string | undefined;
-  if (params.offset !== undefined || params.pedido !== undefined) {
+  if (
+    params.offset !== undefined ||
+    params.pedido !== undefined ||
+    params.numero !== undefined
+  ) {
     try {
       await rateLimit("olist:pedidos:" + admin.id, 20, 60);
-      if (params.pedido !== undefined) {
+      if (params.numero !== undefined) {
+        if (
+          typeof params.numero !== "string" ||
+          !/^\d+$/.test(params.numero.trim())
+        )
+          throw new CarrierError("INVALID_OLIST_ORDER_NUMBER", false);
+        order = await findOlistOrderByNumber(
+          Number(params.numero),
+          fetch,
+          await olistAccessToken(),
+        );
+      } else if (params.pedido !== undefined) {
         if (typeof params.pedido !== "string" || !/^\d+$/.test(params.pedido))
           throw new CarrierError("INVALID_OLIST_ORDER_ID", false);
         order = await getOlistOrder(
@@ -128,10 +150,11 @@ export default async function OlistOrders({
         )}
       </div>
       <form className="card" action={route} method="get">
-        <label htmlFor="olist-pedido">ID do pedido na Olist</label>
+        <label htmlFor="olist-pedido">Número do pedido na Olist</label>
         <input
           id="olist-pedido"
-          name="pedido"
+          name="numero"
+          defaultValue={typeof params.numero === "string" ? params.numero : ""}
           inputMode="numeric"
           pattern="[0-9]+"
           required
@@ -148,6 +171,12 @@ export default async function OlistOrders({
       {order && (
         <section className="card">
           <h2>Pedido {order.numeroPedido}</h2>
+          <p>
+            Situação na Olist:{" "}
+            <strong>{olistOrderStatus(order.situacao)}</strong>
+          </p>
+          {order.dataEnvio && <p>Data de envio na Olist: {order.dataEnvio}</p>}
+          {order.dataPrevista && <p>Previsão na Olist: {order.dataPrevista}</p>}
           <p>
             Canal: {order.ecommerce?.canalVenda || order.ecommerce?.nome || "—"}
           </p>
@@ -209,6 +238,7 @@ export default async function OlistOrders({
                   <th>Pedido</th>
                   <th>Canal</th>
                   <th>Transportadora</th>
+                  <th>Situação na Olist</th>
                   <th>Rastreio</th>
                 </tr>
               </thead>
@@ -229,6 +259,7 @@ export default async function OlistOrders({
                         "—"}
                     </td>
                     <td>{item.transportador?.nome || "—"}</td>
+                    <td>{olistOrderStatus(item.situacao)}</td>
                     <td>{item.transportador?.codigoRastreamento || "—"}</td>
                   </tr>
                 ))}
