@@ -8,6 +8,7 @@ import {
 const mocks = vi.hoisted(() => ({
   getOlistOrder: vi.fn(),
   findInvoice: vi.fn(),
+  findImported: vi.fn(),
   updateShipment: vi.fn(),
   audit: vi.fn(),
   carrier: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/lib/olist", async (importOriginal) => ({
 }));
 vi.mock("@/lib/db", () => ({
   db: {
+    shipment: { findMany: mocks.findImported },
     $transaction: (run: (tx: unknown) => unknown) =>
       run({
         shipmentInvoice: { findUnique: mocks.findInvoice },
@@ -45,6 +47,7 @@ vi.mock("@/lib/db", () => ({
 const key = "1".repeat(44);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.findImported.mockResolvedValue([]);
   mocks.getOlistOrder.mockResolvedValue({
     id: 7,
     notaFiscal: { chaveAcesso: key },
@@ -181,4 +184,17 @@ it("returns finished results and leaves the remaining selection pending when rat
     message: expect.stringContaining("Aguarde"),
   });
   expect(mocks.getOlistOrder).toHaveBeenCalledTimes(2);
+});
+
+it("skips a shipment already linked in the database without calling Olist or writing again", async () => {
+  mocks.findImported.mockResolvedValue([{ olistOrderId: "7" }]);
+  await expect(importSelectedOlistShipments([7])).resolves.toMatchObject({
+    results: [{ id: 7, status: "ja-importada" }],
+  });
+  expect(mocks.findImported).toHaveBeenCalledWith({
+    where: { olistOrderId: { in: ["7"] } },
+    select: { olistOrderId: true },
+  });
+  expect(mocks.getOlistOrder).not.toHaveBeenCalled();
+  expect(mocks.updateShipment).not.toHaveBeenCalled();
 });

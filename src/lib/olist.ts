@@ -115,8 +115,9 @@ export function listOlistOrders(
   return request("/pedidos?" + query, listSchema, fetcher, token);
 }
 
-type OlistListFilters = {
+export type OlistListFilters = {
   transportadora?: string;
+  importacao?: "todos" | "pendentes" | "importados";
   canal?: string;
   situacao?: string;
   dataInicial?: string;
@@ -148,7 +149,12 @@ export async function listFilteredOlistOrders(
 
   // The API filters dates and status. Names are matched over each API batch
   // so pagination can continue through the complete result set.
-  const pageSize = transportadora || canal ? 100 : olistPageSize;
+  const pageSize =
+    transportadora ||
+    canal ||
+    (filters.importacao && filters.importacao !== "todos")
+      ? 100
+      : olistPageSize;
   const page = await listOlistOrders(offset, fetcher, token, {
     dataInicial,
     dataFinal,
