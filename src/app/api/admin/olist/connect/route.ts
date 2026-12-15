@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { olistAuthorizationUrl, olistStateCookie } from "@/lib/olist-oauth";
+import {
+  olistAuthorizationUrl,
+  olistEnviosStateCookie,
+  olistStateCookie,
+} from "@/lib/olist-oauth";
 import { checkOrigin, HttpError, noStore, rateLimit } from "@/lib/security";
 
 function failure(status: number, message: string) {
@@ -19,14 +23,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const envios = new URL(request.url).searchParams.get("servico") === "envios";
+  const verifier = envios ? randomBytes(48).toString("base64url") : undefined;
   const state = randomBytes(32).toString("base64url");
   let url: URL;
   try {
-    url = olistAuthorizationUrl(state);
+    url = olistAuthorizationUrl(state, verifier);
   } catch {
     return failure(
       503,
-      "Confira OLIST_CLIENT_ID, OLIST_CLIENT_SECRET e APP_URL no ambiente Production da Vercel e faça um novo deploy.",
+      envios
+        ? "Confira OLIST_ENVIOS_CLIENT_ID, OLIST_ENVIOS_CLIENT_SECRET e APP_URL na Vercel."
+        : "Confira OLIST_CLIENT_ID, OLIST_CLIENT_SECRET e APP_URL no ambiente Production da Vercel e faça um novo deploy.",
     );
   }
 
@@ -34,13 +42,17 @@ export async function POST(request: Request) {
     const admin = await requireAdmin(["ADMIN"]);
     await rateLimit("olist:connect:" + admin.id, 10, 60);
     const response = NextResponse.json({ url: url.href }, { headers: noStore });
-    response.cookies.set(olistStateCookie, state + "." + admin.id, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 600,
-    });
+    response.cookies.set(
+      envios ? olistEnviosStateCookie : olistStateCookie,
+      [state, admin.id, verifier].filter(Boolean).join("."),
+      {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 600,
+      },
+    );
     return response;
   } catch (error) {
     if (error instanceof HttpError) {

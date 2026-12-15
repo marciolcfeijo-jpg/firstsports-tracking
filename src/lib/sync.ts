@@ -1,3 +1,5 @@
+import { OlistEnviosAdapter } from "../../integrations/carriers/olist-envios";
+import { olistAccessToken } from "./olist-connection";
 import { salesShipmentsWhere } from "./sales-portfolio";
 import { recordSyncDiagnostic } from "./sync-diagnostics";
 import type { SyncDiagnostic } from "./sync-diagnostic-data";
@@ -21,6 +23,7 @@ import {
   automaticShipmentUpdate,
   trackingSchedulerActor,
 } from "./automatic-updates";
+const olistEnviosAdapter = new OlistEnviosAdapter(() => olistAccessToken(true));
 const adapters: Record<string, CarrierTrackingAdapter> = {
   BRASPRESS: new BraspressAdapter(),
   ALFA: new AlfaAdapter(),
@@ -67,7 +70,10 @@ export async function persistTracking(
   await tx.trackingEvent.createMany({
     data: r.events.map((e) => ({
       shipmentId: id,
-      fingerprint: fingerprint(e),
+      fingerprint:
+        r.carrier === "OLIST" && e.externalCode
+          ? e.externalCode
+          : fingerprint(e),
       externalCode: e.externalCode,
       occurredAt: new Date(e.occurredAt),
       dateOnly: e.dateOnly ?? false,
@@ -81,7 +87,10 @@ export async function persistTracking(
     where: { id },
     data: {
       status: r.currentStatus,
-      cte: r.carrier === "CORREIOS" ? undefined : r.trackingNumber || undefined,
+      cte:
+        r.carrier === "CORREIOS" || r.carrier === "OLIST"
+          ? undefined
+          : r.trackingNumber || undefined,
       trackingCode: r.carrier === "CORREIOS" ? r.trackingNumber : undefined,
       proofOfDeliveryUrl: r.proofOfDeliveryUrl || undefined,
       estimatedDelivery: r.estimatedDelivery
@@ -97,6 +106,24 @@ export async function persistTracking(
     },
   });
 }
+const dueTrackingFilter: Prisma.ShipmentWhereInput = {
+  OR: [
+    {
+      carrier: { code: { not: "OLIST" } },
+      status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] },
+    },
+    {
+      carrier: { code: "OLIST" },
+      olistEnvios: true,
+      olistTrackingCode: { not: null },
+      OR: [
+        { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } },
+        { status: "DELIVERED", deliveredAt: null },
+      ],
+    },
+  ],
+};
+
 export async function syncShipment(
   id: string,
   adapterOverride?: CarrierTrackingAdapter,
@@ -116,11 +143,13 @@ export async function syncShipment(
     where: {
       id,
       OR: [{ leaseUntil: null }, { leaseUntil: { lt: new Date() } }],
-      ...(sellerId ? { AND: [salesShipmentsWhere(sellerId)] } : {}),
+      AND: [
+        ...(sellerId ? [salesShipmentsWhere(sellerId)] : []),
+        ...(dueAt ? [dueTrackingFilter] : []),
+      ],
       ...(dueAt
         ? {
             nextSyncAt: { lte: dueAt },
-            status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] as const },
             carrier: { enabled: true },
             invoices: { some: {} },
           }
@@ -142,7 +171,12 @@ export async function syncShipment(
       where: { id },
       include: { carrier: true, invoices: true, order: true },
     });
-    if (!shipment.carrier.enabled && !adapterOverride)
+    const envios = shipment.carrier.code === "OLIST" && shipment.olistEnvios;
+    if (
+      (!shipment.carrier.enabled ||
+        (shipment.carrier.code === "OLIST" && !envios)) &&
+      !adapterOverride
+    )
       throw new CarrierError("INTEGRATION_DISABLED", false);
     phase = "claim_carrier";
     const carrierClaim = await db.carrier.updateMany({
@@ -157,7 +191,9 @@ export async function syncShipment(
     });
     if (!carrierClaim.count) throw new CarrierError("CARRIER_BUSY", true);
     lockedCarrier = shipment.carrierId;
-    const adapter = adapterOverride || adapters[shipment.carrier.code];
+    const adapter =
+      adapterOverride ||
+      (envios ? olistEnviosAdapter : adapters[shipment.carrier.code]);
     if (!adapter) throw new CarrierError("UNSUPPORTED_CARRIER", false);
     phase = "configuration";
     const config = adapter.validateConfiguration();
@@ -173,7 +209,9 @@ export async function syncShipment(
     if (!invoice) throw new CarrierError("INVOICE_MISSING", false);
     phase = "carrier_request";
     const result = await adapter.trackShipment({
-      trackingCode: shipment.trackingCode || undefined,
+      trackingCode:
+        (envios ? shipment.olistTrackingCode : shipment.trackingCode) ||
+        undefined,
       invoiceAccessKey: invoice.accessKey || undefined,
       orderNumber: shipment.order.number,
       issuedAt: new Date(
@@ -186,6 +224,13 @@ export async function syncShipment(
     });
     phase = "save_tracking";
     await db.$transaction(async (tx) => {
+      if (
+        envios &&
+        shipment.status === "DELIVERED" &&
+        result.currentStatus !== "DELIVERED" &&
+        !shipment.deliveredAt
+      )
+        throw new CarrierError("OLIST_ENVIOS_DELIVERY_DATE_UNAVAILABLE", true);
       await persistTracking(tx, id, result);
       await tx.syncLog.create({
         data: {
@@ -270,7 +315,7 @@ export async function syncDue(
   for (let batch = 0; batch < maxBatches && Date.now() < deadline; batch++) {
     const due = await db.shipment.findMany({
       where: {
-        status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] },
+        AND: [dueTrackingFilter],
         nextSyncAt: { lte: cutoff },
         carrier: { enabled: true },
         invoices: { some: {} },

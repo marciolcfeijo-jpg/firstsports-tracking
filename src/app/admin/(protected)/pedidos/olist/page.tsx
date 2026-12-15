@@ -68,6 +68,7 @@ export default async function OlistOrders({
   searchParams: Promise<{
     offset?: string | string[];
     conexao?: string;
+    envios?: string;
     vinculo?: string;
     pedido?: string | string[];
     numero?: string | string[];
@@ -176,7 +177,17 @@ export default async function OlistOrders({
         </Link>
       </div>
       <div className="card">
-        <OlistConnectButton />
+        <div className="actions">
+          <OlistConnectButton />
+          <OlistConnectButton envios />
+        </div>
+        {params.envios === "ok" && <p role="status">Olist Envios conectada.</p>}
+        {params.envios === "falhou" && (
+          <p role="alert" className="notice">
+            A autorização da Olist Envios falhou. Confira as credenciais e a URL
+            de retorno cadastrada com a Olist.
+          </p>
+        )}
         {params.conexao === "ok" && (
           <p role="status">
             Olist autorizada. Clique em Listar pedidos para verificar a conexão.

@@ -1,3 +1,4 @@
+import { olistAccessToken } from "@/lib/olist-connection";
 import { apiError, HttpError, secretMatches } from "@/lib/security";
 import { scheduledTrackingBatches, syncDue } from "@/lib/sync";
 export const runtime = "nodejs";
@@ -12,6 +13,13 @@ async function run(r: Request, daily: boolean) {
       !secretMatches(r.headers.get("authorization") || "", "Bearer " + secret)
     )
       throw new HttpError(401, "Não autorizado");
+    if (daily) {
+      try {
+        await olistAccessToken(true);
+      } catch {
+        console.warn("Olist Envios: não foi possível renovar a autorização.");
+      }
+    }
     const result = await syncDue(undefined, {
       maxBatches: daily ? scheduledTrackingBatches : 1,
     });

@@ -22,6 +22,7 @@ const orderSchema = z.object({
   transportador: z
     .object({
       nome: z.string().nullish(),
+      formaEnvio: z.object({ nome: z.string().nullish() }).nullish(),
       codigoRastreamento: z.string().nullish(),
       urlRastreamento: z.string().nullish(),
     })
@@ -242,9 +243,16 @@ export function olistTrackingUrl(value?: string | null) {
 export function olistShipmentData(order: z.infer<typeof detailSchema>) {
   const accessKey = order.notaFiscal?.chaveAcesso?.trim();
   if (!accessKey || !/^\d{44}$/.test(accessKey)) return null;
+  const method = [
+    order.transportador?.nome,
+    order.transportador?.formaEnvio?.nome,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return {
     accessKey,
     olistOrderId: String(order.id),
+    ...(method ? { olistEnvios: /\bolist\s+envios\b/i.test(method) } : {}),
     olistSalesChannel:
       order.ecommerce?.canalVenda?.trim().slice(0, 120) ||
       order.ecommerce?.nome?.trim().slice(0, 120) ||
