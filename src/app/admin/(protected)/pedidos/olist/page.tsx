@@ -1,3 +1,4 @@
+import { importedOlistOrderIds } from "@/lib/olist-import";
 import { OlistOrderResults } from "./order-results";
 import { LinkOlistShipmentForm } from "./link-shipment-form";
 import { OlistConnectButton } from "./connect-button";
@@ -73,6 +74,7 @@ export default async function OlistOrders({
     numero?: string | string[];
     transportadora?: string | string[];
     canal?: string | string[];
+    importacao?: string | string[];
     situacao?: string | string[];
     dataInicial?: string | string[];
     dataFinal?: string | string[];
@@ -84,14 +86,21 @@ export default async function OlistOrders({
     typeof params.offset === "string" ? Number(params.offset) : NaN;
   const readFilter = (value: string | string[] | undefined, max = 120) =>
     typeof value === "string" ? value.trim().slice(0, max) : "";
+  const importacao =
+    params.importacao === "todos" || params.importacao === "importados"
+      ? params.importacao
+      : "pendentes";
   const filters = {
+    importacao,
     transportadora: readFilter(params.transportadora),
     canal: readFilter(params.canal),
     situacao: readFilter(params.situacao),
     dataInicial: readFilter(params.dataInicial),
     dataFinal: readFilter(params.dataFinal),
   };
-  const activeFilters = Object.entries(filters).filter(([, value]) => value);
+  const activeFilters = Object.entries(filters).filter(
+    ([key, value]) => value && (key !== "importacao" || value !== "pendentes"),
+  );
   function listHref(nextOffset: number, pedido?: number) {
     const query = new URLSearchParams(activeFilters);
     query.set("offset", String(nextOffset));
@@ -99,6 +108,7 @@ export default async function OlistOrders({
     return route + "?" + query;
   }
   let list: Awaited<ReturnType<typeof listFilteredOlistOrders>> | undefined;
+  let importedIds = new Set<string | null>();
   let order: Awaited<ReturnType<typeof getOlistOrder>> | undefined;
   let failure: string | undefined;
   if (
@@ -128,12 +138,23 @@ export default async function OlistOrders({
           await olistAccessToken(),
         );
       } else if (Number.isSafeInteger(offset) && offset >= 0) {
-        list = await listFilteredOlistOrders(
+        const result = await listFilteredOlistOrders(
           offset,
           filters,
           fetch,
           await olistAccessToken(),
         );
+        importedIds = await importedOlistOrderIds(
+          result.items.map(({ id }) => id),
+        );
+        list = {
+          ...result,
+          items: result.items.filter(
+            ({ id }) =>
+              importacao === "todos" ||
+              importedIds.has(String(id)) === (importacao === "importados"),
+          ),
+        };
       } else {
         failure = "Página de pedidos inválida.";
       }
@@ -244,6 +265,14 @@ export default async function OlistOrders({
             defaultValue={filters.dataFinal}
           />
         </label>
+        <label className="field">
+          Importação
+          <select name="importacao" defaultValue={importacao}>
+            <option value="pendentes">Somente não importados</option>
+            <option value="importados">Somente importados</option>
+            <option value="todos">Todos</option>
+          </select>
+        </label>
         <button className="button" type="submit">
           Filtrar pedidos
         </button>
@@ -343,6 +372,7 @@ export default async function OlistOrders({
           {!!list.items.length && (
             <OlistOrderResults
               key={listHref(offset)}
+              onlyPending={importacao === "pendentes"}
               rows={list.items.map((item) => ({
                 id: item.id,
                 number: item.numeroPedido,
@@ -354,6 +384,7 @@ export default async function OlistOrders({
                 status: olistOrderStatus(item.situacao),
                 tracking: item.transportador?.codigoRastreamento || "—",
                 cancelled: item.situacao === 2,
+                imported: importedIds.has(String(item.id)),
               }))}
             />
           )}

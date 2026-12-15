@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { getOlistOrder } from "@/lib/olist";
-import { registerOrLinkOlistShipment } from "@/lib/olist-import";
+import {
+  importedOlistOrderIds,
+  registerOrLinkOlistShipment,
+} from "@/lib/olist-import";
 import { olistAccessToken } from "@/lib/olist-connection";
 import { HttpError, rateLimit } from "@/lib/security";
 import { CarrierError } from "../../../../../../integrations/carriers/types";
@@ -59,14 +62,20 @@ export async function importSelectedOlistShipments(ids: number[]) {
   let message: string | undefined;
   try {
     await rateLimit("olist:importacao-em-massa:" + actor.id, 24, 60);
-    const token = await olistAccessToken();
+    const imported = await importedOlistOrderIds(ids);
+    let token: Awaited<ReturnType<typeof olistAccessToken>>;
     for (const id of new Set(ids)) {
+      if (imported.has(String(id))) {
+        results.push({ id, status: "ja-importada" });
+        continue;
+      }
       try {
+        token ??= await olistAccessToken();
         const order = await getOlistOrder(id, fetch, token);
         const status =
           order.situacao === 2
             ? "cancelado"
-            : await registerOrLinkOlistShipment(order, actor.id, true);
+            : await registerOrLinkOlistShipment(order, actor.id, true, true);
         results.push({ id, status });
       } catch (error) {
         if (

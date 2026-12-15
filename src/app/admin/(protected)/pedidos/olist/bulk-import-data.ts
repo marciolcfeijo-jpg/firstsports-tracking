@@ -1,6 +1,7 @@
 export const olistImportBatchSize = 5;
 
 export const olistImportLabels = {
+  "ja-importada": "Já importada",
   cadastrada: "Cadastrada",
   ok: "Remessa atualizada",
   conflito: "Conflito no vínculo da NF-e",
@@ -12,3 +13,9 @@ export const olistImportLabels = {
 } as const;
 
 export type OlistImportStatus = keyof typeof olistImportLabels;
+
+export function isImportedOlistResult(status?: OlistImportStatus) {
+  return (
+    status === "ok" || status === "cadastrada" || status === "ja-importada"
+  );
+}

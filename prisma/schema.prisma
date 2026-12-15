@@ -133,6 +133,7 @@ model Shipment {
 
   @@index([status, nextSyncAt])
   @@index([olistSalesChannel])
+  @@index([olistOrderId])
   @@index([orderId])
   @@index([sellerId])
 }
