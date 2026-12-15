@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   findOlistOrderByNumber,
   getOlistOrder,
+  formatOlistOrderDate,
+  listFilteredOlistOrders,
   listOlistOrders,
   olistTrackingUrl,
   olistShipmentData,
@@ -137,4 +139,70 @@ it("rejects ambiguous matches without fetching details", async () => {
     findOlistOrderByNumber(29009, fetcher, "synthetic-token"),
   ).rejects.toThrow("AMBIGUOUS_OLIST_ORDER_NUMBER");
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("combines API date and status filters with name filters and keeps pagination", async () => {
+  const match = {
+    id: 7,
+    numeroPedido: 23,
+    situacao: 0,
+    dataCriacao: "2026-12-10",
+    ecommerce: { nome: "Loja própria" },
+    transportador: { nome: "Olist Envios J&T Express" },
+  };
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      itens: [
+        match,
+        { ...match, id: 8, ecommerce: { nome: "Shopee" } },
+        { ...match, id: 9, transportador: { nome: "Correios" } },
+      ],
+      paginacao: { total: 220 },
+    }),
+  );
+
+  await expect(
+    listFilteredOlistOrders(
+      100,
+      {
+        canal: "loja propria",
+        transportadora: "j&t",
+        situacao: "0",
+        dataInicial: "2026-12-01",
+        dataFinal: "2026-12-14",
+      },
+      fetcher,
+      "synthetic",
+    ),
+  ).resolves.toEqual({
+    items: [match],
+    pageSize: 100,
+    hasNext: true,
+  });
+  const url = new URL(fetcher.mock.calls[0][0] as string);
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    offset: "100",
+    limit: "100",
+    situacao: "0",
+    dataInicial: "2026-12-01",
+    dataFinal: "2026-12-14",
+  });
+});
+
+it("validates the date range before consulting Olist and displays the order date", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  await expect(
+    listFilteredOlistOrders(
+      0,
+      {
+        dataInicial: "2026-12-15",
+        dataFinal: "2026-12-14",
+      },
+      fetcher,
+      "synthetic",
+    ),
+  ).rejects.toThrow("INVALID_OLIST_DATE_RANGE");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(formatOlistOrderDate("2026-12-14T18:30:00-03:00")).toBe("14/12/2026");
+  expect(formatOlistOrderDate("0000-00-00")).toBe("—");
 });

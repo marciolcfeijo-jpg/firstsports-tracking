@@ -11,6 +11,7 @@ const orderSchema = z.object({
   numeroPedido: z.number().int(),
   situacao: z.number().int().nullish(),
   dataPrevista: z.string().nullish(),
+  dataCriacao: z.string().nullish(),
   ecommerce: z
     .object({
       nome: z.string().nullish(),
@@ -39,6 +40,7 @@ const addressSchema = z.object({
 
 const detailSchema = orderSchema.extend({
   dataEnvio: z.string().nullish(),
+  data: z.string().nullish(),
   cliente: z
     .object({
       nome: z.string().nullish(),
@@ -83,20 +85,88 @@ async function request<T>(
   return parsed.data;
 }
 
+type OlistListOptions = {
+  dataAtualizacao?: string;
+  orderBy?: "asc" | "desc";
+  dataInicial?: string;
+  dataFinal?: string;
+  situacao?: number;
+  limit?: number;
+};
+
 export function listOlistOrders(
   offset: number,
   fetcher = fetch,
   token = process.env.OLIST_API_TOKEN?.trim(),
-  filter?: { dataAtualizacao?: string; orderBy: "asc" | "desc" },
+  filter?: OlistListOptions,
 ) {
   const query = new URLSearchParams({
     offset: String(offset),
-    limit: String(olistPageSize),
+    limit: String(filter?.limit ?? olistPageSize),
   });
-  if (filter) query.set("orderBy", filter.orderBy);
+  if (filter?.orderBy) query.set("orderBy", filter.orderBy);
   if (filter?.dataAtualizacao)
     query.set("dataAtualizacao", filter.dataAtualizacao);
+  if (filter?.dataInicial) query.set("dataInicial", filter.dataInicial);
+  if (filter?.dataFinal) query.set("dataFinal", filter.dataFinal);
+  if (filter?.situacao !== undefined)
+    query.set("situacao", String(filter.situacao));
   return request("/pedidos?" + query, listSchema, fetcher, token);
+}
+
+type OlistListFilters = {
+  transportadora?: string;
+  canal?: string;
+  situacao?: string;
+  dataInicial?: string;
+  dataFinal?: string;
+};
+
+const comparable = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim()
+    .toLowerCase();
+
+export async function listFilteredOlistOrders(
+  offset: number,
+  filters: OlistListFilters,
+  fetcher = fetch,
+  token = process.env.OLIST_API_TOKEN?.trim(),
+) {
+  const { transportadora, canal, situacao, dataInicial, dataFinal } = filters;
+  if (
+    (dataInicial && !issueDateSchema.safeParse(dataInicial).success) ||
+    (dataFinal && !issueDateSchema.safeParse(dataFinal).success) ||
+    (dataInicial && dataFinal && dataInicial > dataFinal)
+  )
+    throw new CarrierError("INVALID_OLIST_DATE_RANGE", false);
+  if (situacao && !Object.hasOwn(olistOrderStatuses, situacao))
+    throw new CarrierError("INVALID_OLIST_ORDER_STATUS", false);
+
+  // The API filters dates and status. Names are matched over each API batch
+  // so pagination can continue through the complete result set.
+  const pageSize = transportadora || canal ? 100 : olistPageSize;
+  const page = await listOlistOrders(offset, fetcher, token, {
+    dataInicial,
+    dataFinal,
+    situacao: situacao ? Number(situacao) : undefined,
+    limit: pageSize,
+  });
+  const items = page.itens.filter(
+    (order) =>
+      (!transportadora ||
+        comparable(order.transportador?.nome ?? "").includes(
+          comparable(transportadora),
+        )) &&
+      (!canal ||
+        comparable(
+          order.ecommerce?.canalVenda || order.ecommerce?.nome || "",
+        ).includes(comparable(canal))),
+  );
+
+  return { items, pageSize, hasNext: offset + pageSize < page.paginacao.total };
 }
 
 export async function getOlistOrder(
@@ -140,7 +210,7 @@ export async function findOlistOrderByNumber(
   return order;
 }
 
-const olistOrderStatuses: Record<number, string> = {
+export const olistOrderStatuses: Record<number, string> = {
   0: "Aberta",
   1: "Faturada",
   2: "Cancelada",
@@ -186,7 +256,7 @@ export function olistShipmentData(order: z.infer<typeof detailSchema>) {
   };
 }
 
-function invoiceDate(value?: string | null) {
+function olistCalendarDate(value?: string | null) {
   const raw = value?.trim() ?? "";
   const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ]|$)/.exec(raw)?.[1];
   const br = /^(\d{2})\/(\d{2})\/(\d{4})(?: |$)/.exec(raw);
@@ -194,6 +264,11 @@ function invoiceDate(value?: string | null) {
     iso ?? (br && `${br[3]}-${br[2]}-${br[1]}`),
   );
   return parsed.success ? parsed.data : undefined;
+}
+
+export function formatOlistOrderDate(value?: string | null) {
+  const date = olistCalendarDate(value);
+  return date ? date.split("-").reverse().join("/") : "—";
 }
 
 export function olistShipmentRegistration(
@@ -225,7 +300,7 @@ export function olistShipmentRegistration(
     address?.cpfCnpj?.trim() || customer?.cpfCnpj?.trim() || "",
   );
   const name = address?.nomeDestinatario?.trim() || customer?.nome?.trim();
-  const issuedAt = invoiceDate(order.notaFiscal?.dataEmissao);
+  const issuedAt = olistCalendarDate(order.notaFiscal?.dataEmissao);
   if (!validDocument(document) || !name || !issuedAt || order.situacao === 2)
     return null;
   return {

@@ -5,10 +5,11 @@ import { CarrierError } from "../../../../../../integrations/carriers/types";
 import { db } from "@/lib/db";
 import {
   findOlistOrderByNumber,
+  formatOlistOrderDate,
   getOlistOrder,
-  listOlistOrders,
-  olistPageSize,
+  listFilteredOlistOrders,
   olistOrderStatus,
+  olistOrderStatuses,
   olistShipmentRegistration,
   olistTrackingUrl,
 } from "@/lib/olist";
@@ -52,6 +53,9 @@ const errors: Record<string, string> = {
     "Informe o número do pedido como aparece na Olist.",
   AMBIGUOUS_OLIST_ORDER_NUMBER:
     "A busca retornou mais de um resultado para esse número. Abra o pedido correspondente na lista.",
+  INVALID_OLIST_DATE_RANGE:
+    "Confira as datas. A data final deve ser igual ou posterior à inicial.",
+  INVALID_OLIST_ORDER_STATUS: "Selecione uma situação válida na Olist.",
   INVALID_OLIST_ORDER_ID: "Informe o ID numérico do pedido na Olist.",
 };
 
@@ -64,13 +68,34 @@ export default async function OlistOrders({
     vinculo?: string;
     pedido?: string | string[];
     numero?: string | string[];
+    transportadora?: string | string[];
+    canal?: string | string[];
+    situacao?: string | string[];
+    dataInicial?: string | string[];
+    dataFinal?: string | string[];
   }>;
 }) {
   const admin = await requirePageAdmin(["ADMIN"]);
   const params = await searchParams;
   const offset =
     typeof params.offset === "string" ? Number(params.offset) : NaN;
-  let list: Awaited<ReturnType<typeof listOlistOrders>> | undefined;
+  const readFilter = (value: string | string[] | undefined, max = 120) =>
+    typeof value === "string" ? value.trim().slice(0, max) : "";
+  const filters = {
+    transportadora: readFilter(params.transportadora),
+    canal: readFilter(params.canal),
+    situacao: readFilter(params.situacao),
+    dataInicial: readFilter(params.dataInicial),
+    dataFinal: readFilter(params.dataFinal),
+  };
+  const activeFilters = Object.entries(filters).filter(([, value]) => value);
+  function listHref(nextOffset: number, pedido?: number) {
+    const query = new URLSearchParams(activeFilters);
+    query.set("offset", String(nextOffset));
+    if (pedido !== undefined) query.set("pedido", String(pedido));
+    return route + "?" + query;
+  }
+  let list: Awaited<ReturnType<typeof listFilteredOlistOrders>> | undefined;
   let order: Awaited<ReturnType<typeof getOlistOrder>> | undefined;
   let failure: string | undefined;
   if (
@@ -100,7 +125,12 @@ export default async function OlistOrders({
           await olistAccessToken(),
         );
       } else if (Number.isSafeInteger(offset) && offset >= 0) {
-        list = await listOlistOrders(offset, fetch, await olistAccessToken());
+        list = await listFilteredOlistOrders(
+          offset,
+          filters,
+          fetch,
+          await olistAccessToken(),
+        );
       } else {
         failure = "Página de pedidos inválida.";
       }
@@ -138,11 +168,7 @@ export default async function OlistOrders({
             pela chave da NF-e.
           </p>
         </div>
-        <Link
-          className="button secondary"
-          prefetch={false}
-          href={route + "?offset=0"}
-        >
+        <Link className="button secondary" prefetch={false} href={listHref(0)}>
           Listar pedidos
         </Link>
       </div>
@@ -174,6 +200,56 @@ export default async function OlistOrders({
           Consultar pedido
         </button>
       </form>
+      <form className="card orders-filters" action={route} method="get">
+        <input type="hidden" name="offset" value="0" />
+        <label className="field">
+          Transportadora
+          <input
+            name="transportadora"
+            defaultValue={filters.transportadora}
+            maxLength={120}
+          />
+        </label>
+        <label className="field">
+          Canal de venda
+          <input name="canal" defaultValue={filters.canal} maxLength={120} />
+        </label>
+        <label className="field">
+          Situação na Olist
+          <select name="situacao" defaultValue={filters.situacao}>
+            <option value="">Todas</option>
+            {Object.entries(olistOrderStatuses).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Data do pedido de
+          <input
+            type="date"
+            name="dataInicial"
+            defaultValue={filters.dataInicial}
+          />
+        </label>
+        <label className="field">
+          Data do pedido até
+          <input
+            type="date"
+            name="dataFinal"
+            defaultValue={filters.dataFinal}
+          />
+        </label>
+        <button className="button" type="submit">
+          Filtrar pedidos
+        </button>
+        {!!activeFilters.length && (
+          <Link prefetch={false} href={route + "?offset=0"}>
+            Limpar filtros
+          </Link>
+        )}
+      </form>
       {failure && (
         <p className="notice" role="alert">
           {failure}
@@ -182,6 +258,10 @@ export default async function OlistOrders({
       {order && (
         <section className="card">
           <h2>Pedido {order.numeroPedido}</h2>
+          <p>
+            Data do pedido:{" "}
+            {formatOlistOrderDate(order.dataCriacao || order.data)}
+          </p>
           <p>
             Situação na Olist:{" "}
             <strong>{olistOrderStatus(order.situacao)}</strong>
@@ -262,6 +342,7 @@ export default async function OlistOrders({
               <thead>
                 <tr>
                   <th>Pedido</th>
+                  <th>Data do pedido</th>
                   <th>Canal</th>
                   <th>Transportadora</th>
                   <th>Situação na Olist</th>
@@ -269,16 +350,14 @@ export default async function OlistOrders({
                 </tr>
               </thead>
               <tbody>
-                {list.itens.map((item) => (
+                {list.items.map((item) => (
                   <tr key={item.id}>
                     <td>
-                      <Link
-                        prefetch={false}
-                        href={route + "?pedido=" + item.id}
-                      >
+                      <Link prefetch={false} href={listHref(offset, item.id)}>
                         {item.numeroPedido}
                       </Link>
                     </td>
+                    <td>{formatOlistOrderDate(item.dataCriacao)}</td>
                     <td>
                       {item.ecommerce?.canalVenda ||
                         item.ecommerce?.nome ||
@@ -292,21 +371,29 @@ export default async function OlistOrders({
               </tbody>
             </table>
           </div>
-          {!list.itens.length && <p>Nenhum pedido encontrado nesta página.</p>}
+          {!list.items.length && (
+            <p role="status">
+              {list.hasNext
+                ? "Nenhum pedido corresponde aos filtros neste lote. Use Próxima para continuar a busca."
+                : offset > 0
+                  ? "Nenhum pedido corresponde aos filtros neste lote."
+                  : "Nenhum pedido encontrado."}
+            </p>
+          )}
           {offset > 0 && (
             <Link
               className="button secondary"
               prefetch={false}
-              href={route + "?offset=" + Math.max(0, offset - olistPageSize)}
+              href={listHref(Math.max(0, offset - list.pageSize))}
             >
               Anterior
             </Link>
           )}
-          {offset + olistPageSize < list.paginacao.total && (
+          {list.hasNext && (
             <Link
               className="button secondary"
               prefetch={false}
-              href={route + "?offset=" + (offset + olistPageSize)}
+              href={listHref(offset + list.pageSize)}
             >
               Próxima
             </Link>
