@@ -109,6 +109,7 @@ model Shipment {
   payerDocument      String?
   trackingCode       String?
   olistOrderId       String?
+  olistEnvios        Boolean           @default(false)
   olistSalesChannel  String?
   olistTrackingCode  String?
   olistTrackingUrl   String?

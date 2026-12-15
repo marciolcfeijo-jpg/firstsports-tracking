@@ -4,6 +4,10 @@
   "buildCommand": "npm run build:vercel",
   "crons": [
     {
+      "path": "/api/internal/olist-envios-refresh",
+      "schedule": "0 21 * * *"
+    },
+    {
       "path": "/api/internal/olist-import",
       "schedule": "0 7 * * *"
     },

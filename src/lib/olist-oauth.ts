@@ -2,6 +2,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHmac,
+  createHash,
   randomBytes,
 } from "node:crypto";
 import { z } from "zod";
@@ -10,13 +11,23 @@ import { CarrierError } from "../../integrations/carriers/types";
 
 const issuer =
   "https://accounts.tiny.com.br/realms/tiny/protocol/openid-connect";
+const enviosIssuer =
+  "https://accounts.olist.com/realms/integration/protocol/openid-connect";
+export const olistEnviosCallback = "/api/admin/olist/envios/callback";
+export const olistEnviosStateCookie = "__Host-olist-envios-state";
 export const olistCallback = "/api/admin/olist/callback";
 export const olistOrdersPage = "/admin/pedidos/olist";
 export const olistStateCookie = "__Host-olist-state";
 
-export function olistConfiguration() {
-  const clientId = process.env.OLIST_CLIENT_ID?.trim();
-  const clientSecret = process.env.OLIST_CLIENT_SECRET?.trim();
+export function olistConfiguration(envios = false) {
+  const clientId = (
+    envios ? process.env.OLIST_ENVIOS_CLIENT_ID : process.env.OLIST_CLIENT_ID
+  )?.trim();
+  const clientSecret = (
+    envios
+      ? process.env.OLIST_ENVIOS_CLIENT_SECRET
+      : process.env.OLIST_CLIENT_SECRET
+  )?.trim();
   const serverUrl = process.env.APP_URL;
   if (!clientId || !clientSecret || !serverUrl)
     throw new CarrierError("OLIST_OAUTH_CONFIG_MISSING", false);
@@ -26,19 +37,29 @@ export function olistConfiguration() {
   return {
     clientId,
     clientSecret,
-    redirectUri: new URL(olistCallback, origin).href,
+    redirectUri: new URL(envios ? olistEnviosCallback : olistCallback, origin)
+      .href,
   };
 }
 
-export function olistAuthorizationUrl(state: string) {
-  const { clientId, redirectUri } = olistConfiguration();
-  const url = new URL(issuer + "/auth");
+export function olistAuthorizationUrl(state: string, verifier?: string) {
+  const { clientId, redirectUri } = olistConfiguration(!!verifier);
+  const url = new URL((verifier ? enviosIssuer : issuer) + "/auth");
   url.search = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
     scope: "openid",
     state,
+    ...(verifier
+      ? {
+          kc_idp_hint: "tiny",
+          code_challenge: createHash("sha256")
+            .update(verifier)
+            .digest("base64url"),
+          code_challenge_method: "S256",
+        }
+      : {}),
   }).toString();
   return url;
 }
@@ -50,10 +71,11 @@ const responseSchema = z.object({
 });
 
 export async function exchangeOlistToken(
-  input: { code: string } | { refreshToken: string },
+  input: { code: string; verifier?: string } | { refreshToken: string },
   fetcher = fetch,
+  envios = false,
 ) {
-  const { clientId, clientSecret, redirectUri } = olistConfiguration();
+  const { clientId, clientSecret, redirectUri } = olistConfiguration(envios);
   const grant =
     "code" in input
       ? {
@@ -67,8 +89,13 @@ export async function exchangeOlistToken(
     client_secret: clientSecret,
   });
   for (const [name, value] of Object.entries(grant)) body.set(name, value);
+  if (envios && "code" in input) {
+    if (!input.verifier)
+      throw new CarrierError("OLIST_ENVIOS_PKCE_MISSING", false);
+    body.set("code_verifier", input.verifier);
+  }
   const response = await carrierRequest(
-    issuer + "/token",
+    (envios ? enviosIssuer : issuer) + "/token",
     {
       method: "POST",
       headers: {

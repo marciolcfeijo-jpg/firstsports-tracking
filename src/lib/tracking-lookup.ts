@@ -33,9 +33,16 @@ export async function lookupInvoice(
   let refreshes = 0;
   for (const shipment of shipments) {
     if (refreshes >= 3) break;
+    const olist = shipment.carrier.code === "OLIST";
+    const olistHistory =
+      olist && shipment.olistEnvios && !!shipment.olistTrackingCode;
+    const needsDeliveryDate =
+      olistHistory && shipment.status === "DELIVERED" && !shipment.deliveredAt;
     if (
       !shipment.carrier.enabled ||
-      ["DELIVERED", "RETURNED", "CANCELLED"].includes(shipment.status) ||
+      (olist && !olistHistory) ||
+      (!needsDeliveryDate &&
+        ["DELIVERED", "RETURNED", "CANCELLED"].includes(shipment.status)) ||
       shipment.nextSyncAt > cutoff ||
       (shipment.leaseUntil && shipment.leaseUntil > new Date())
     )
@@ -43,7 +50,7 @@ export async function lookupInvoice(
     const requestCost =
       shipment.carrier.code === "ICARO"
         ? 3 // Paginated history: allow only one Icaro refresh in this HTTP request.
-        : shipment.carrier.code === "CORREIOS"
+        : shipment.carrier.code === "CORREIOS" || olistHistory
           ? 2
           : 1;
     if (refreshes + requestCost > 3) continue;
