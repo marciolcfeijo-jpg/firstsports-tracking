@@ -7,18 +7,25 @@ import {
 import { documentHash, HttpError } from "./security";
 import { createShipment } from "./shipments";
 
+type RegistrationResult =
+  | "ok"
+  | "cadastrada"
+  | "conflito"
+  | "sem-chave"
+  | "sem-remessa"
+  | "dados-incompletos";
 type OlistOrder = Awaited<ReturnType<typeof getOlistOrder>>;
 
 export async function registerOrLinkOlistShipment(
   order: OlistOrder,
   actorId: string,
   allowCreation: boolean,
-) {
+): Promise<RegistrationResult> {
   const data = olistShipmentData(order);
   if (!data) return "sem-chave";
   const { accessKey, ...fields } = data;
 
-  return db.$transaction(async (tx) => {
+  return db.$transaction(async (tx): Promise<RegistrationResult> => {
     const invoice = await tx.shipmentInvoice.findUnique({
       where: { accessKey },
       select: { shipmentId: true },

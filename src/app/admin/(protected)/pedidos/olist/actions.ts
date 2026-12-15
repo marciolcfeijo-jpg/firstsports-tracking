@@ -7,6 +7,18 @@ import { getOlistOrder } from "@/lib/olist";
 import { registerOrLinkOlistShipment } from "@/lib/olist-import";
 import { olistAccessToken } from "@/lib/olist-connection";
 import { HttpError, rateLimit } from "@/lib/security";
+import { CarrierError } from "../../../../../../integrations/carriers/types";
+import {
+  olistImportBatchSize,
+  type OlistImportStatus,
+} from "./bulk-import-data";
+
+function importError(error: unknown): OlistImportStatus {
+  return (error instanceof HttpError && error.status === 409) ||
+    (error instanceof Error && "code" in error && error.code === "P2002")
+    ? "conflito"
+    : "erro";
+}
 
 export async function linkOlistShipment(form: FormData) {
   const actor = await requireAdmin(["ADMIN"]);
@@ -23,11 +35,7 @@ export async function linkOlistShipment(form: FormData) {
       form.get("cadastrar") === "sim",
     );
   } catch (error) {
-    result =
-      (error instanceof HttpError && error.status === 409) ||
-      (error instanceof Error && "code" in error && error.code === "P2002")
-        ? "conflito"
-        : "erro";
+    result = importError(error);
   }
   if (result === "ok" || result === "cadastrada")
     revalidatePath("/admin/pedidos");
@@ -35,4 +43,53 @@ export async function linkOlistShipment(form: FormData) {
     "/admin/pedidos/olist?" +
       new URLSearchParams({ pedido: String(id), vinculo: result }),
   );
+}
+
+export async function importSelectedOlistShipments(ids: number[]) {
+  const actor = await requireAdmin(["ADMIN"]);
+  const results: { id: number; status: OlistImportStatus }[] = [];
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > olistImportBatchSize ||
+    ids.some((id) => !Number.isSafeInteger(id) || id <= 0)
+  )
+    return { results, message: "Seleção de pedidos inválida." };
+
+  let message: string | undefined;
+  try {
+    await rateLimit("olist:importacao-em-massa:" + actor.id, 24, 60);
+    const token = await olistAccessToken();
+    for (const id of new Set(ids)) {
+      try {
+        const order = await getOlistOrder(id, fetch, token);
+        const status =
+          order.situacao === 2
+            ? "cancelado"
+            : await registerOrLinkOlistShipment(order, actor.id, true);
+        results.push({ id, status });
+      } catch (error) {
+        if (
+          error instanceof CarrierError &&
+          [
+            "AUTH_FAILED",
+            "OLIST_TOKEN_MISSING",
+            "OLIST_RECONNECT",
+            "RATE_LIMITED",
+          ].includes(error.code)
+        )
+          throw error;
+        results.push({ id, status: importError(error) });
+      }
+    }
+  } catch (error) {
+    message =
+      (error instanceof HttpError && error.status === 429) ||
+      (error instanceof CarrierError && error.code === "RATE_LIMITED")
+        ? "Aguarde um minuto e tente novamente com os pedidos pendentes."
+        : "A importação foi interrompida. Confira a conexão com a Olist e tente novamente.";
+  }
+  if (results.some(({ status }) => status === "ok" || status === "cadastrada"))
+    revalidatePath("/admin/pedidos");
+  return { results, message };
 }

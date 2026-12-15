@@ -1,3 +1,4 @@
+import { OlistOrderResults } from "./order-results";
 import { LinkOlistShipmentForm } from "./link-shipment-form";
 import { OlistConnectButton } from "./connect-button";
 import Link from "next/link";
@@ -16,6 +17,8 @@ import {
 import { olistAccessToken } from "@/lib/olist-connection";
 import { requirePageAdmin } from "@/lib/page-auth";
 import { HttpError, rateLimit } from "@/lib/security";
+
+export const maxDuration = 120;
 
 const route = "/admin/pedidos/olist";
 const linkMessages = new Map([
@@ -337,40 +340,23 @@ export default async function OlistOrders({
       )}
       {list && (
         <section className="card">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Pedido</th>
-                  <th>Data do pedido</th>
-                  <th>Canal</th>
-                  <th>Transportadora</th>
-                  <th>Situação na Olist</th>
-                  <th>Rastreio</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <Link prefetch={false} href={listHref(offset, item.id)}>
-                        {item.numeroPedido}
-                      </Link>
-                    </td>
-                    <td>{formatOlistOrderDate(item.dataCriacao)}</td>
-                    <td>
-                      {item.ecommerce?.canalVenda ||
-                        item.ecommerce?.nome ||
-                        "—"}
-                    </td>
-                    <td>{item.transportador?.nome || "—"}</td>
-                    <td>{olistOrderStatus(item.situacao)}</td>
-                    <td>{item.transportador?.codigoRastreamento || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {!!list.items.length && (
+            <OlistOrderResults
+              key={listHref(offset)}
+              rows={list.items.map((item) => ({
+                id: item.id,
+                number: item.numeroPedido,
+                href: listHref(offset, item.id),
+                date: formatOlistOrderDate(item.dataCriacao),
+                channel:
+                  item.ecommerce?.canalVenda || item.ecommerce?.nome || "—",
+                carrier: item.transportador?.nome || "—",
+                status: olistOrderStatus(item.situacao),
+                tracking: item.transportador?.codigoRastreamento || "—",
+                cancelled: item.situacao === 2,
+              }))}
+            />
+          )}
           {!list.items.length && (
             <p role="status">
               {list.hasNext
