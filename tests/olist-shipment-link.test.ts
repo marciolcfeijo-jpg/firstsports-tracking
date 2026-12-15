@@ -1,5 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { linkOlistShipment } from "../src/app/admin/(protected)/pedidos/olist/actions";
+import { CarrierError } from "../integrations/carriers/types";
+import {
+  importSelectedOlistShipments,
+  linkOlistShipment,
+} from "../src/app/admin/(protected)/pedidos/olist/actions";
 
 const mocks = vi.hoisted(() => ({
   getOlistOrder: vi.fn(),
@@ -144,4 +148,37 @@ it("registers an absent invoice for public lookup only when the admin requests i
   expect(mocks.redirect).toHaveBeenCalledWith(
     "/admin/pedidos/olist?pedido=7&vinculo=cadastrada",
   );
+});
+
+it("processes selected orders once, skipping cancelled orders and reporting missing keys", async () => {
+  mocks.getOlistOrder
+    .mockResolvedValueOnce({ id: 7, notaFiscal: { chaveAcesso: key } })
+    .mockResolvedValueOnce({
+      id: 8,
+      situacao: 2,
+      notaFiscal: { chaveAcesso: key },
+    })
+    .mockResolvedValueOnce({ id: 9 });
+  await expect(
+    importSelectedOlistShipments([7, 7, 8, 9]),
+  ).resolves.toMatchObject({
+    results: [
+      { id: 7, status: "ok" },
+      { id: 8, status: "cancelado" },
+      { id: 9, status: "sem-chave" },
+    ],
+  });
+  expect(mocks.getOlistOrder).toHaveBeenCalledTimes(3);
+  expect(mocks.updateShipment).toHaveBeenCalledTimes(1);
+});
+
+it("returns finished results and leaves the remaining selection pending when rate limited", async () => {
+  mocks.getOlistOrder
+    .mockResolvedValueOnce({ id: 7, notaFiscal: { chaveAcesso: key } })
+    .mockRejectedValueOnce(new CarrierError("RATE_LIMITED", true));
+  await expect(importSelectedOlistShipments([7, 8, 9])).resolves.toMatchObject({
+    results: [{ id: 7, status: "ok" }],
+    message: expect.stringContaining("Aguarde"),
+  });
+  expect(mocks.getOlistOrder).toHaveBeenCalledTimes(2);
 });
