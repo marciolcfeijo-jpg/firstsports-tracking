@@ -16,13 +16,20 @@ type RegistrationResult =
   | "dados-incompletos";
 type OlistOrder = Awaited<ReturnType<typeof getOlistOrder>>;
 
-export async function importedOlistOrderIds(ids: number[]) {
+export async function importedOlistOrderIds(
+  ids: number[],
+): Promise<Set<string>> {
   if (!ids.length) return new Set<string>();
-  const shipments = await db.shipment.findMany({
-    where: { olistOrderId: { in: ids.map(String) } },
-    select: { olistOrderId: true },
-  });
-  return new Set(shipments.map(({ olistOrderId }) => olistOrderId));
+  const shipments: { olistOrderId: string | null }[] =
+    await db.shipment.findMany({
+      where: { olistOrderId: { in: ids.map(String) } },
+      select: { olistOrderId: true },
+    });
+  return new Set(
+    shipments.flatMap(({ olistOrderId }) =>
+      olistOrderId === null ? [] : [olistOrderId],
+    ),
+  );
 }
 
 export async function registerOrLinkOlistShipment(

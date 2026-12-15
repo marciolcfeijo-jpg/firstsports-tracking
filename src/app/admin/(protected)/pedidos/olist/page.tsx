@@ -10,6 +10,7 @@ import {
   formatOlistOrderDate,
   getOlistOrder,
   listFilteredOlistOrders,
+  type OlistListFilters,
   olistOrderStatus,
   olistOrderStatuses,
   olistShipmentRegistration,
@@ -90,7 +91,7 @@ export default async function OlistOrders({
     params.importacao === "todos" || params.importacao === "importados"
       ? params.importacao
       : "pendentes";
-  const filters = {
+  const filters: OlistListFilters = {
     importacao,
     transportadora: readFilter(params.transportadora),
     canal: readFilter(params.canal),
@@ -108,7 +109,7 @@ export default async function OlistOrders({
     return route + "?" + query;
   }
   let list: Awaited<ReturnType<typeof listFilteredOlistOrders>> | undefined;
-  let importedIds = new Set<string | null>();
+  let importedIds = new Set<string>();
   let order: Awaited<ReturnType<typeof getOlistOrder>> | undefined;
   let failure: string | undefined;
   if (

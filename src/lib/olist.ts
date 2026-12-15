@@ -114,7 +114,7 @@ export function listOlistOrders(
   return request("/pedidos?" + query, listSchema, fetcher, token);
 }
 
-type OlistListFilters = {
+export type OlistListFilters = {
   transportadora?: string;
   importacao?: "todos" | "pendentes" | "importados";
   canal?: string;
