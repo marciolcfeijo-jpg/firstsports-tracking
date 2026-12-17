@@ -114,7 +114,6 @@ const dueTrackingFilter: Prisma.ShipmentWhereInput = {
     },
     {
       carrier: { code: "OLIST" },
-      olistEnvios: true,
       olistTrackingCode: { not: null },
       OR: [
         { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } },
@@ -171,12 +170,8 @@ export async function syncShipment(
       where: { id },
       include: { carrier: true, invoices: true, order: true },
     });
-    const envios = shipment.carrier.code === "OLIST" && shipment.olistEnvios;
-    if (
-      (!shipment.carrier.enabled ||
-        (shipment.carrier.code === "OLIST" && !envios)) &&
-      !adapterOverride
-    )
+    const envios = shipment.carrier.code === "OLIST";
+    if (!shipment.carrier.enabled && !adapterOverride)
       throw new CarrierError("INTEGRATION_DISABLED", false);
     phase = "claim_carrier";
     const carrierClaim = await db.carrier.updateMany({
