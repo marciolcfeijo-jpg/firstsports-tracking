@@ -83,13 +83,13 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
   }
   async trackShipment(input: TrackingInput): Promise<TrackingResult> {
     const lookup = await this.prepareLookup(input.trackingCode, false);
-    return lookup(true);
+    return lookup("pt-BR");
   }
 
   async testContract(code: string) {
     const lookup = await this.prepareLookup(code, true);
     try {
-      const result = await lookup(true);
+      const result = await lookup("*");
       return { events: result.events.length };
     } catch (error) {
       const first =
@@ -101,19 +101,19 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
       )
         throw error;
       try {
-        const result = await lookup(false);
+        const result = await lookup("pt-BR");
         return {
           comparison: {
-            withResult: first,
-            withoutResult: { events: result.events.length },
+            wildcard: first,
+            ptBR: { events: result.events.length },
           },
         };
       } catch (second) {
         if (!(second instanceof CarrierError)) throw second;
         return {
           comparison: {
-            withResult: first,
-            withoutResult: { code: second.code, ...second.responseDiagnostics },
+            wildcard: first,
+            ptBR: { code: second.code, ...second.responseDiagnostics },
           },
         };
       }
@@ -194,22 +194,28 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
         dr: card.data.dr,
       });
     }
-    return async (allEvents: boolean): Promise<TrackingResult> => {
+    return async (language: "*" | "pt-BR"): Promise<TrackingResult> => {
       const raw = await carrierRequest(
         host +
           "/srorastro/v1/objetos/" +
           encodeURIComponent(code) +
-          (allEvents ? "?resultado=T" : ""),
+          "?resultado=T",
         {
           method: "GET",
           headers: {
             Authorization: "Bearer " + auth.token,
+            "Accept-Language": language,
             Accept: "application/json",
           },
         },
         this.fetcher,
         false,
-        { carrier: "CORREIOS", operation: "tracking", environment },
+        {
+          carrier: "CORREIOS",
+          operation: "tracking",
+          environment,
+          acceptLanguage: language,
+        },
       );
       const parsed = payloadSchema.safeParse(raw);
       if (!parsed.success)
