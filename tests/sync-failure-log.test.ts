@@ -1,6 +1,10 @@
+import { CorreiosAdapter } from "../integrations/carriers/correios";
 import { OlistEnviosAdapter } from "../integrations/carriers/olist-envios";
 import { expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
+  postal: vi.fn(),
+  events: vi.fn(),
+  save: vi.fn(),
   updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   shipment: vi.fn().mockResolvedValue({
     id: "s",
@@ -22,11 +26,19 @@ vi.mock("../src/lib/db", () => ({
       findUniqueOrThrow: mock.shipment,
       update: vi.fn().mockResolvedValue({}),
     },
-    carrier: { updateMany: mock.updateMany },
+    carrier: { updateMany: mock.updateMany, findUnique: mock.postal },
     auditLog: { create: mock.audit },
     syncLog: { create: mock.log },
-    $transaction: async (operations: Promise<unknown>[]) =>
-      Promise.all(operations),
+    $transaction: async (
+      operations: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
+    ) =>
+      typeof operations === "function"
+        ? operations({
+            trackingEvent: { createMany: mock.events },
+            shipment: { update: mock.save },
+            syncLog: { create: mock.log },
+          })
+        : Promise.all(operations),
   },
 }));
 import { syncShipment } from "../src/lib/sync";
@@ -84,11 +96,11 @@ it("persists the original carrier diagnostic before saving the failed attempt", 
 });
 
 it.each([
-  ["AA123456789BR", false],
+  ["AA123456789BR", true],
   ["123456789012", true],
   ["OUTRA-123", false],
 ])(
-  "queries Olist Envios for Olist tracking code %s regardless of shipping label",
+  "queries Olist Envios for Olist tracking code %s when postal routing does not apply",
   async (code, olistEnvios) => {
     mock.shipment.mockResolvedValueOnce({
       ...(await mock.shipment()),
@@ -112,6 +124,77 @@ it.each([
         expect.objectContaining({ trackingCode: code }),
       );
       expect(result.code).toBe("OLIST_ENVIOS_HISTORY_UNAVAILABLE");
+    } finally {
+      config.mockRestore();
+      track.mockRestore();
+    }
+  },
+);
+
+it.each([true, false])(
+  "routes external SEDEX to Correios only when enabled (%s)",
+  async (enabled) => {
+    const code = "AA123456789BR";
+    const deliveredAt = "2026-10-02T13:50:19Z";
+    mock.shipment.mockResolvedValueOnce({
+      ...(await mock.shipment()),
+      carrier: { code: "OLIST", enabled: true },
+      olistTrackingCode: code,
+      olistEnvios: false,
+      status: "DELIVERED",
+      deliveredAt: null,
+    });
+    mock.postal.mockResolvedValueOnce({ id: "postal", enabled });
+    const config = vi
+      .spyOn(CorreiosAdapter.prototype, "validateConfiguration")
+      .mockReturnValue({ valid: true });
+    const track = vi
+      .spyOn(CorreiosAdapter.prototype, "trackShipment")
+      .mockResolvedValue({
+        carrier: "CORREIOS",
+        trackingNumber: code,
+        currentStatus: "DELIVERED",
+        deliveredAt,
+        events: [
+          {
+            status: "DELIVERED",
+            description: "Entregue",
+            occurredAt: deliveredAt,
+          },
+        ],
+      });
+    try {
+      const result = await syncShipment("s");
+      expect(mock.postal).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { code: "CORREIOS" } }),
+      );
+      if (!enabled) {
+        expect(result.code).toBe("CORREIOS_DISABLED");
+        expect(track).not.toHaveBeenCalled();
+        return;
+      }
+      expect(result.ok).toBe(true);
+      expect(track).toHaveBeenCalledWith(
+        expect.objectContaining({ trackingCode: code }),
+      );
+      expect(mock.events).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: [
+            expect.objectContaining({
+              status: "DELIVERED",
+              occurredAt: new Date(deliveredAt),
+            }),
+          ],
+        }),
+      );
+      expect(mock.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            deliveredAt: new Date(deliveredAt),
+            lastSyncError: null,
+          }),
+        }),
+      );
     } finally {
       config.mockRestore();
       track.mockRestore();

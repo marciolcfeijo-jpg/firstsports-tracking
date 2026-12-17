@@ -1,3 +1,4 @@
+import { olistPostalCode } from "./olist-postal";
 import { olistTrackingUrl } from "./olist";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -182,9 +183,9 @@ export function publicShipment(
     id: s.id,
     orderNumber: s.order.number,
     invoices: s.invoices.map((i) => ({ number: i.number, series: i.series })),
-    carrier: s.carrier.name,
+    carrier: olistPostalCode(s) ? "Correios" : s.carrier.name,
     cte: s.cte,
-    trackingCode: s.trackingCode || s.olistTrackingCode,
+    trackingCode: olistPostalCode(s) || s.trackingCode || s.olistTrackingCode,
     trackingUrl: olistTrackingUrl(s.olistTrackingUrl),
     proofOfDeliveryUrl: s.proofOfDeliveryUrl,
     status: s.status,

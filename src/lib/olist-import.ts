@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { db } from "./db";
 import {
   type getOlistOrder,
@@ -135,6 +136,18 @@ export async function registerOrLinkOlistShipment(
     });
     if (!update.count)
       throw new HttpError(409, "Vínculo de rastreio incompatível.");
+    if (z.iso.date().safeParse(order.dataPrevista).success) {
+      await tx.shipment.updateMany({
+        where: {
+          id: shipmentId,
+          carrier: { code: "OLIST" },
+          estimatedDelivery: null,
+        },
+        data: {
+          estimatedDelivery: new Date(order.dataPrevista + "T15:00:00Z"),
+        },
+      });
+    }
     if (!created && order.situacao === 6) {
       await tx.shipment.updateMany({
         where: {

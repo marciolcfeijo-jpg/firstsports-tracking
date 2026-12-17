@@ -1,3 +1,4 @@
+import { olistPostalCode } from "./olist-postal";
 import { OlistEnviosAdapter } from "../../integrations/carriers/olist-envios";
 import { olistAccessToken } from "./olist-connection";
 import { salesShipmentsWhere } from "./sales-portfolio";
@@ -170,13 +171,24 @@ export async function syncShipment(
       where: { id },
       include: { carrier: true, invoices: true, order: true },
     });
-    const envios = shipment.carrier.code === "OLIST";
+    const fromOlist = shipment.carrier.code === "OLIST";
+    const postalCode = olistPostalCode(shipment);
     if (!shipment.carrier.enabled && !adapterOverride)
       throw new CarrierError("INTEGRATION_DISABLED", false);
+    const postalCarrier =
+      postalCode && !adapterOverride
+        ? await db.carrier.findUnique({
+            where: { code: "CORREIOS" },
+            select: { id: true, enabled: true },
+          })
+        : null;
+    if (postalCode && !adapterOverride && !postalCarrier?.enabled)
+      throw new CarrierError("CORREIOS_DISABLED", false);
+    const carrierId = postalCarrier?.id ?? shipment.carrierId;
     phase = "claim_carrier";
     const carrierClaim = await db.carrier.updateMany({
       where: {
-        id: shipment.carrierId,
+        id: carrierId,
         OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: new Date() } }],
       },
       data: {
@@ -185,10 +197,14 @@ export async function syncShipment(
       },
     });
     if (!carrierClaim.count) throw new CarrierError("CARRIER_BUSY", true);
-    lockedCarrier = shipment.carrierId;
+    lockedCarrier = carrierId;
     const adapter =
       adapterOverride ||
-      (envios ? olistEnviosAdapter : adapters[shipment.carrier.code]);
+      (postalCode
+        ? adapters.CORREIOS
+        : fromOlist
+          ? olistEnviosAdapter
+          : adapters[shipment.carrier.code]);
     if (!adapter) throw new CarrierError("UNSUPPORTED_CARRIER", false);
     phase = "configuration";
     const config = adapter.validateConfiguration();
@@ -205,7 +221,8 @@ export async function syncShipment(
     phase = "carrier_request";
     const result = await adapter.trackShipment({
       trackingCode:
-        (envios ? shipment.olistTrackingCode : shipment.trackingCode) ||
+        postalCode ||
+        (fromOlist ? shipment.olistTrackingCode : shipment.trackingCode) ||
         undefined,
       invoiceAccessKey: invoice.accessKey || undefined,
       orderNumber: shipment.order.number,
@@ -220,13 +237,22 @@ export async function syncShipment(
     phase = "save_tracking";
     await db.$transaction(async (tx) => {
       if (
-        envios &&
+        fromOlist &&
         shipment.status === "DELIVERED" &&
         result.currentStatus !== "DELIVERED" &&
         !shipment.deliveredAt
       )
-        throw new CarrierError("OLIST_ENVIOS_DELIVERY_DATE_UNAVAILABLE", true);
-      await persistTracking(tx, id, result);
+        throw new CarrierError(
+          postalCode
+            ? "CORREIOS_DELIVERY_DATE_UNAVAILABLE"
+            : "OLIST_ENVIOS_DELIVERY_DATE_UNAVAILABLE",
+          true,
+        );
+      await persistTracking(
+        tx,
+        id,
+        postalCode ? { ...result, trackingNumber: undefined } : result,
+      );
       await tx.syncLog.create({
         data: {
           shipmentId: id,

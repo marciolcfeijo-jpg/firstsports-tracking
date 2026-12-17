@@ -1,3 +1,4 @@
+import { olistPostalCode } from "@/lib/olist-postal";
 import {
   TrackingAvailability,
   notFoundLabel,
@@ -33,9 +34,15 @@ export default async function Detail({
   });
   if (!s) notFound();
   const carriers = await db.carrier.findMany({
-    select: { code: true, name: true },
+    select: { code: true, name: true, enabled: true },
     orderBy: { name: "asc" },
   });
+  const postalCode = olistPostalCode(s);
+  const isPostal = !!postalCode || s.carrier.code === "CORREIOS";
+  const postalEnabled = carriers.some(
+    (c) => c.code === "CORREIOS" && c.enabled,
+  );
+  const enabled = s.carrier.enabled && (!postalCode || postalEnabled);
   const sellerUsers = await db.adminUser.findMany({
     where: { OR: [{ active: true }, { id: s.sellerId || "" }] },
     select: { id: true, email: true, active: true },
@@ -117,7 +124,11 @@ export default async function Detail({
               <div>
                 <dt>Transportadora</dt>
                 <dd>
-                  {s.carrier.code === "OLIST" ? "Olist Envios" : s.carrier.name}
+                  {postalCode
+                    ? "Correios (pedido Olist)"
+                    : s.olistEnvios && s.carrier.code === "OLIST"
+                      ? "Olist Envios"
+                      : s.carrier.name}
                 </dd>
               </div>
               <div>
@@ -137,17 +148,15 @@ export default async function Detail({
                 <dd>{dateTime(s.lastSyncedAt)}</dd>
               </div>
               <div>
-                <dt>
-                  {s.carrier.code === "CORREIOS" ? "Código do objeto" : "CT-e"}
-                </dt>
+                <dt>{isPostal ? "Código do objeto" : "CT-e"}</dt>
                 <dd>
-                  {(s.carrier.code === "CORREIOS" ? s.trackingCode : s.cte) ||
+                  {(isPostal ? postalCode || s.trackingCode : s.cte) ||
                     "Não informado"}
                 </dd>
               </div>
               <div>
                 <dt>Consultas da transportadora</dt>
-                <dd>{s.carrier.enabled ? "Habilitadas" : "Desabilitadas"}</dd>
+                <dd>{enabled ? "Habilitadas" : "Desabilitadas"}</dd>
               </div>
               <div>
                 <dt>Última tentativa</dt>
@@ -158,6 +167,13 @@ export default async function Detail({
                 <dd>{s.syncFailures}</dd>
               </div>
             </dl>
+            {postalCode && !postalEnabled && (
+              <p className="notice">
+                Para consultar o histórico deste objeto, configure a API dos
+                Correios e habilite Correios em Transportadoras. O status do
+                pedido vem da Olist.
+              </p>
+            )}
             {s.lastSyncError && (
               <div className="error" role="alert">
                 <strong>
@@ -169,11 +185,16 @@ export default async function Detail({
                 </strong>{" "}
                 Últimos dados preservados.
                 {s.lastSyncError === "NOT_FOUND" && (
-                  <p>{notFoundGuidance} Código: NOT_FOUND.</p>
+                  <p>
+                    {postalCode
+                      ? "A última consulta não retornou o histórico do objeto. Confira o código e o acesso à API dos Correios."
+                      : notFoundGuidance}{" "}
+                    Código: NOT_FOUND.
+                  </p>
                 )}
                 {s.lastSyncError === "INTEGRATION_DISABLED" && (
                   <p className="!mb-0 !mt-2 !text-inherit">
-                    {s.carrier.enabled
+                    {enabled
                       ? "As consultas estão habilitadas agora; clique em Atualizar rastreamento para obter um novo resultado."
                       : "A transportadora está desabilitada. Habilite as consultas em Transportadoras antes de tentar novamente."}
                   </p>
@@ -239,6 +260,7 @@ export default async function Detail({
             id={s.id}
             version={s.version}
             cte={s.cte}
+            olistPostalCode={postalCode}
             trackingCode={s.trackingCode}
             estimatedDelivery={s.estimatedDelivery?.toISOString() || null}
             senderDocument={s.senderDocument}
