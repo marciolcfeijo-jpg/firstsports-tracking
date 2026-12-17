@@ -1,3 +1,4 @@
+import { safeMessage, trackingRequest } from "./correios/diagnostic";
 import {
   CarrierError,
   correiosErrorCodePattern,
@@ -27,19 +28,27 @@ async function readBody(response: Response, limit: number) {
   return raw;
 }
 
-async function readCorreiosErrorCode(response: Response) {
+async function readCorreiosError(response: Response) {
   if (!response.headers.get("content-type")?.includes("json")) return;
   try {
     const payload: unknown = JSON.parse(await readBody(response, 16 * 1024));
     if (!payload || typeof payload !== "object" || !("msgs" in payload)) return;
     if (!Array.isArray(payload.msgs)) return;
     const codes = new Set<string>();
+    let messageExcerpt: string | undefined;
     for (const message of payload.msgs) {
       if (typeof message !== "string") continue;
       const code = message.trimStart().split(/[\s:]/, 1)[0];
-      if (correiosErrorCodePattern.test(code)) codes.add(code);
+      if (correiosErrorCodePattern.test(code)) {
+        codes.add(code);
+        messageExcerpt ??= safeMessage(message.trimStart().slice(code.length));
+      }
     }
-    if (codes.size === 1) return codes.values().next().value;
+    if (codes.size === 1)
+      return {
+        providerCode: [...codes][0],
+        ...(messageExcerpt ? { messageExcerpt } : {}),
+      };
   } catch {
     // An unreadable error body must not hide the original HTTP failure.
   }
@@ -60,10 +69,10 @@ export async function carrierRequest(
       cache: "no-store",
     });
     if (!response.ok) {
-      const providerCode =
+      const details =
         context?.operation === "tracking" &&
         [400, 422].includes(response.status)
-          ? await readCorreiosErrorCode(response)
+          ? await readCorreiosError(response)
           : undefined;
       throw new CarrierError(
         response.status === 401 || response.status === 403
@@ -80,7 +89,10 @@ export async function carrierRequest(
           ? {
               ...context,
               httpStatus: response.status,
-              ...(providerCode ? { providerCode } : {}),
+              ...(context.operation === "tracking"
+                ? { request: trackingRequest }
+                : {}),
+              ...details,
             }
           : undefined,
       );

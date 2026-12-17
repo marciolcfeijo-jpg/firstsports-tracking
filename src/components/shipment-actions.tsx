@@ -152,6 +152,22 @@ export function ShipmentActions(p: Props) {
                 ? "Etapa, ambiente, status HTTP e código SRO dos Correios, quando disponível."
                 : "Somente campos e tipos incompatíveis; nenhum valor da remessa ou credencial é exibido."}
             </p>
+            {responseDiagnostics.carrier === "CORREIOS" &&
+              responseDiagnostics.operation === "tracking" && (
+                <p>
+                  Token obtido. A consulta de rastreamento falhou.
+                  {responseDiagnostics.messageExcerpt ? (
+                    <>
+                      {" "}
+                      Trecho filtrado da mensagem dos Correios{" "}
+                      <strong>“{responseDiagnostics.messageExcerpt}”</strong>.
+                      As reticências indicam conteúdo omitido.
+                    </>
+                  ) : (
+                    " Sem trecho seguro disponível. O código isolado não confirma a causa."
+                  )}
+                </p>
+              )}
             <pre className="overflow-auto !my-3">
               {JSON.stringify(responseDiagnostics, null, 2)}
             </pre>
