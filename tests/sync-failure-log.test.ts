@@ -1,18 +1,17 @@
+import { OlistEnviosAdapter } from "../integrations/carriers/olist-envios";
 import { expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
   updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-  shipment: vi
-    .fn()
-    .mockResolvedValue({
-      id: "s",
-      carrierId: "c",
-      syncFailures: 0,
-      carrier: { code: "ALFA", enabled: true },
-      order: { number: "synthetic" },
-      issuedAt: new Date("2026-10-01T15:00:00Z"),
-      invoices: [{ number: "123", series: "1" }],
-      senderDocument: "synthetic",
-    }),
+  shipment: vi.fn().mockResolvedValue({
+    id: "s",
+    carrierId: "c",
+    syncFailures: 0,
+    carrier: { code: "ALFA", enabled: true },
+    order: { number: "synthetic" },
+    issuedAt: new Date("2026-10-01T15:00:00Z"),
+    invoices: [{ number: "123", series: "1" }],
+    senderDocument: "synthetic",
+  }),
   audit: vi.fn().mockResolvedValue({}),
   log: vi.fn().mockResolvedValue({}),
 }));
@@ -83,3 +82,39 @@ it("persists the original carrier diagnostic before saving the failed attempt", 
     consoleSpy.mockRestore();
   }
 });
+
+it.each([
+  ["AA123456789BR", false],
+  ["123456789012", true],
+  ["OUTRA-123", false],
+])(
+  "queries Olist Envios for Olist tracking code %s regardless of shipping label",
+  async (code, olistEnvios) => {
+    mock.shipment.mockResolvedValueOnce({
+      ...(await mock.shipment()),
+      carrier: { code: "OLIST", enabled: true },
+      olistTrackingCode: code,
+      olistEnvios,
+      status: "DELIVERED",
+      deliveredAt: null,
+    });
+    const config = vi
+      .spyOn(OlistEnviosAdapter.prototype, "validateConfiguration")
+      .mockReturnValue({ valid: true });
+    const track = vi
+      .spyOn(OlistEnviosAdapter.prototype, "trackShipment")
+      .mockRejectedValue(
+        new CarrierError("OLIST_ENVIOS_HISTORY_UNAVAILABLE", true),
+      );
+    try {
+      const result = await syncShipment("s");
+      expect(track).toHaveBeenCalledWith(
+        expect.objectContaining({ trackingCode: code }),
+      );
+      expect(result.code).toBe("OLIST_ENVIOS_HISTORY_UNAVAILABLE");
+    } finally {
+      config.mockRestore();
+      track.mockRestore();
+    }
+  },
+);

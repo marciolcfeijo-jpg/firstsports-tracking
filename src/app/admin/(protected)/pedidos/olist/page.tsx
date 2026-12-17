@@ -325,12 +325,27 @@ export default async function OlistOrders({
           <p>
             Código de rastreio: {order.transportador?.codigoRastreamento || "—"}
           </p>
-          {trackingUrl && (
-            <p>
-              <a href={trackingUrl} target="_blank" rel="noopener noreferrer">
-                Acompanhar entrega
-              </a>
-            </p>
+          {(existingInvoice || trackingUrl) && (
+            <div className="actions my-4">
+              {existingInvoice && (
+                <Link
+                  className="button"
+                  href={"/admin/remessas/" + existingInvoice.shipmentId}
+                >
+                  Abrir remessa da NF-e
+                </Link>
+              )}
+              {trackingUrl && (
+                <a
+                  className="button secondary"
+                  href={trackingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Acompanhar entrega
+                </a>
+              )}
+            </div>
           )}
           {linkMessages.has(params.vinculo ?? "") && (
             <p role="status" className="notice">
@@ -339,11 +354,6 @@ export default async function OlistOrders({
           )}
           {existingInvoice ? (
             <>
-              <p>
-                <Link href={"/admin/remessas/" + existingInvoice.shipmentId}>
-                  Abrir remessa da NF-e
-                </Link>
-              </p>
               {existingInvoice.shipment.olistOrderId &&
               existingInvoice.shipment.olistOrderId !== String(order.id) ? (
                 <p className="notice">

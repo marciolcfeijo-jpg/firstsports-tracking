@@ -34,8 +34,7 @@ export async function lookupInvoice(
   for (const shipment of shipments) {
     if (refreshes >= 3) break;
     const olist = shipment.carrier.code === "OLIST";
-    const olistHistory =
-      olist && shipment.olistEnvios && !!shipment.olistTrackingCode;
+    const olistHistory = olist && !!shipment.olistTrackingCode;
     const needsDeliveryDate =
       olistHistory && shipment.status === "DELIVERED" && !shipment.deliveredAt;
     if (

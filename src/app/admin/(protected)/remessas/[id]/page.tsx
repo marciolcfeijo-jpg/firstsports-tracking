@@ -116,7 +116,9 @@ export default async function Detail({
               </div>
               <div>
                 <dt>Transportadora</dt>
-                <dd>{s.carrier.name}</dd>
+                <dd>
+                  {s.carrier.code === "OLIST" ? "Olist Envios" : s.carrier.name}
+                </dd>
               </div>
               <div>
                 <dt>Previsão</dt>
@@ -172,7 +174,7 @@ export default async function Detail({
                 {s.lastSyncError === "INTEGRATION_DISABLED" && (
                   <p className="!mb-0 !mt-2 !text-inherit">
                     {s.carrier.enabled
-                      ? "Essa tentativa ocorreu com a integração desabilitada. As consultas estão habilitadas agora; clique em Atualizar rastreamento para obter um novo resultado."
+                      ? "As consultas estão habilitadas agora; clique em Atualizar rastreamento para obter um novo resultado."
                       : "A transportadora está desabilitada. Habilite as consultas em Transportadoras antes de tentar novamente."}
                   </p>
                 )}
