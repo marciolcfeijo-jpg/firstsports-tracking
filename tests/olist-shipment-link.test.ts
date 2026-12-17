@@ -198,3 +198,32 @@ it("skips a shipment already linked in the database without calling Olist or wri
   expect(mocks.getOlistOrder).not.toHaveBeenCalled();
   expect(mocks.updateShipment).not.toHaveBeenCalled();
 });
+
+it("fills only missing Olist forecasts for a linked SEDEX order", async () => {
+  mocks.getOlistOrder.mockResolvedValue({
+    id: 7,
+    notaFiscal: { chaveAcesso: key },
+    dataPrevista: "2026-11-20",
+    transportador: {
+      nome: "FIRST - CORREIOS - SEDEX",
+      codigoRastreamento: "AA123456789BR",
+    },
+  });
+  await link();
+  expect(mocks.updateShipment).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        olistEnvios: false,
+        olistTrackingCode: "AA123456789BR",
+      }),
+    }),
+  );
+  expect(mocks.updateShipment).toHaveBeenCalledWith({
+    where: {
+      id: "existing-shipment",
+      carrier: { code: "OLIST" },
+      estimatedDelivery: null,
+    },
+    data: { estimatedDelivery: new Date("2026-11-20T15:00:00Z") },
+  });
+});

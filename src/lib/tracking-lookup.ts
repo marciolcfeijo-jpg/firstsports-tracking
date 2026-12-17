@@ -1,3 +1,4 @@
+import { olistPostalCode } from "./olist-postal";
 import {
   publicEventSelect,
   publicShipmentTimeline,
@@ -69,7 +70,7 @@ export async function lookupInvoice(
     },
     include: {
       order: { include: { customer: { select: { name: true } } } },
-      carrier: { select: { name: true } },
+      carrier: { select: { name: true, code: true } },
       events: { select: publicEventSelect },
     },
     orderBy: { createdAt: "asc" },
@@ -78,7 +79,7 @@ export async function lookupInvoice(
   for (const shipment of rows)
     links.push({
       url: "/rastreio/" + (await issueLink(shipment.id, "PUBLIC_LOOKUP")),
-      carrier: shipment.carrier.name,
+      carrier: olistPostalCode(shipment) ? "Correios" : shipment.carrier.name,
       shipmentTimeline: publicShipmentTimeline(shipment),
       invoiceNumber: String(Number(body.number)),
       orderNumber: shipment.order.number,

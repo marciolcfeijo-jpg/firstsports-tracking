@@ -10,6 +10,7 @@ type Props = {
   id: string;
   version: number;
   cte: string | null;
+  olistPostalCode?: string;
   trackingCode: string | null;
   estimatedDelivery: string | null;
   senderDocument: string;
@@ -232,7 +233,11 @@ export function ShipmentActions(p: Props) {
                 payerDocument: d.get("payer"),
                 carrierCode: d.get("carrier"),
                 sellerId: String(d.get("sellerId") || "") || null,
-                trackingCode: String(d.get("trackingCode") || ""),
+                trackingCode: p.olistPostalCode
+                  ? d.get("carrier") === "CORREIOS"
+                    ? p.olistPostalCode
+                    : p.trackingCode || ""
+                  : String(d.get("trackingCode") || ""),
                 cte: String(d.get("cte") || "") || null,
                 estimatedDelivery: d.get("eta")
                   ? new Date(
@@ -338,10 +343,13 @@ export function ShipmentActions(p: Props) {
                 </select>
               </label>
               <label className="field">
-                Código do objeto Correios
+                {p.olistPostalCode
+                  ? "Código do objeto Correios (via Olist)"
+                  : "Código do objeto Correios"}
                 <input
-                  name="trackingCode"
-                  defaultValue={p.trackingCode || ""}
+                  name={p.olistPostalCode ? undefined : "trackingCode"}
+                  readOnly={!!p.olistPostalCode}
+                  defaultValue={p.olistPostalCode || p.trackingCode || ""}
                   maxLength={13}
                   placeholder="AA123456789BR"
                 />
