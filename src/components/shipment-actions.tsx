@@ -32,6 +32,7 @@ type Props = {
 };
 export function ShipmentActions(p: Props) {
   const [message, setMessage] = useState("");
+  const [comparison, setComparison] = useState("");
   const [link, setLink] = useState("");
   const [diagnostics, setDiagnostics] =
     useState<TrackingResult["diagnostics"]>();
@@ -44,6 +45,7 @@ export function ShipmentActions(p: Props) {
   async function call(path: string, body?: unknown, method = "POST") {
     setBusy(true);
     setMessage("");
+    setComparison("");
     if (path === "/sync" || path === "/contract-test") {
       setDiagnostics(undefined);
       setResponseDiagnostics(undefined);
@@ -69,6 +71,18 @@ export function ShipmentActions(p: Props) {
             "Não foi possível concluir a ação") +
             (data.requestId ? ` Referência: ${data.requestId}` : ""),
         );
+      if (path === "/contract-test" && data.comparison) {
+        const second = data.comparison.withoutResult;
+        setComparison(JSON.stringify(data.comparison, null, 2));
+        setMessage(
+          "Com resultado=T, os Correios retornaram SRO-018. " +
+            (second.events !== undefined
+              ? `Sem o parâmetro, recebemos ${second.events} evento(s).`
+              : `Sem o parâmetro, a consulta falhou (${second.providerCode || second.code}).`) +
+            " A remessa permanece inalterada.",
+        );
+        return data;
+      }
       if (path === "/contract-test") {
         setMessage(
           "Consulta por contrato concluída. Eventos recebidos: " +
@@ -135,7 +149,8 @@ export function ShipmentActions(p: Props) {
               Testar contrato dos Correios
             </button>
             <p className="small">
-              Consulta o objeto sem alterar o histórico da remessa.
+              Se ocorrer SRO-018 (HTTP 400), o teste repete a consulta sem
+              resultado=T. O histórico permanece inalterado.
             </p>
           </div>
         )}
@@ -163,6 +178,26 @@ export function ShipmentActions(p: Props) {
         <p role="status" className="small !mt-4 !mb-0">
           {message}
         </p>
+        {comparison && (
+          <details open className="small spaced">
+            <summary>Comparação das consultas aos Correios</summary>
+            <pre className="overflow-auto !my-3">{comparison}</pre>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(comparison);
+                  setMessage("Comparação copiada.");
+                } catch {
+                  setMessage("Selecione e copie a comparação manualmente.");
+                }
+              }}
+            >
+              Copiar comparação
+            </button>
+          </details>
+        )}
         {responseDiagnostics && (
           <details className="small spaced" open>
             <summary>

@@ -82,17 +82,48 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
     );
   }
   async trackShipment(input: TrackingInput): Promise<TrackingResult> {
-    return this.lookup(input.trackingCode, false);
+    const lookup = await this.prepareLookup(input.trackingCode, false);
+    return lookup(true);
   }
 
   async testContract(code: string) {
-    return this.lookup(code, true);
+    const lookup = await this.prepareLookup(code, true);
+    try {
+      const result = await lookup(true);
+      return { events: result.events.length };
+    } catch (error) {
+      const first =
+        error instanceof CarrierError ? error.responseDiagnostics : undefined;
+      if (
+        first?.carrier !== "CORREIOS" ||
+        first.httpStatus !== 400 ||
+        first.providerCode !== "SRO-018"
+      )
+        throw error;
+      try {
+        const result = await lookup(false);
+        return {
+          comparison: {
+            withResult: first,
+            withoutResult: { events: result.events.length },
+          },
+        };
+      } catch (second) {
+        if (!(second instanceof CarrierError)) throw second;
+        return {
+          comparison: {
+            withResult: first,
+            withoutResult: { code: second.code, ...second.responseDiagnostics },
+          },
+        };
+      }
+    }
   }
 
-  private async lookup(
+  private async prepareLookup(
     trackingCode: string | undefined,
     contractTest: boolean,
-  ): Promise<TrackingResult> {
+  ) {
     const config = this.validateConfiguration();
     if (!config.valid) throw new CarrierError(config.reason!, false);
     const code = trackingCode?.trim().toUpperCase();
@@ -163,46 +194,48 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
         dr: card.data.dr,
       });
     }
-    const raw = await carrierRequest(
-      host +
-        "/srorastro/v1/objetos/" +
-        encodeURIComponent(code) +
-        "?resultado=T",
-      {
-        method: "GET",
-        headers: {
-          Authorization: "Bearer " + auth.token,
-          Accept: "application/json",
+    return async (allEvents: boolean): Promise<TrackingResult> => {
+      const raw = await carrierRequest(
+        host +
+          "/srorastro/v1/objetos/" +
+          encodeURIComponent(code) +
+          (allEvents ? "?resultado=T" : ""),
+        {
+          method: "GET",
+          headers: {
+            Authorization: "Bearer " + auth.token,
+            Accept: "application/json",
+          },
         },
-      },
-      this.fetcher,
-      false,
-      { carrier: "CORREIOS", operation: "tracking", environment },
-    );
-    const parsed = payloadSchema.safeParse(raw);
-    if (!parsed.success)
-      throw new CarrierError("INVALID_CORREIOS_RESPONSE", false);
-    const matches = parsed.data.objetos.filter(
-      (object) => object.codObjeto === code,
-    );
-    if (matches.length !== 1)
-      throw new CarrierError(
-        matches.length ? "AMBIGUOUS_TRACKING" : "NOT_FOUND",
+        this.fetcher,
         false,
+        { carrier: "CORREIOS", operation: "tracking", environment },
       );
-    const object = matches[0];
-    if (!object.eventos.length)
-      throw new CarrierError("TRACKING_UNAVAILABLE", true);
-    const events = this.normalizeEvents({ objetos: [object] });
-    const latest = events.at(-1)!;
-    return {
-      carrier: "CORREIOS",
-      trackingNumber: code,
-      currentStatus: latest.status,
-      estimatedDelivery: carrierDate(object.dtPrevista, true),
-      deliveredAt:
-        latest.status === "DELIVERED" ? latest.occurredAt : undefined,
-      events,
+      const parsed = payloadSchema.safeParse(raw);
+      if (!parsed.success)
+        throw new CarrierError("INVALID_CORREIOS_RESPONSE", false);
+      const matches = parsed.data.objetos.filter(
+        (object) => object.codObjeto === code,
+      );
+      if (matches.length !== 1)
+        throw new CarrierError(
+          matches.length ? "AMBIGUOUS_TRACKING" : "NOT_FOUND",
+          false,
+        );
+      const object = matches[0];
+      if (!object.eventos.length)
+        throw new CarrierError("TRACKING_UNAVAILABLE", true);
+      const events = this.normalizeEvents({ objetos: [object] });
+      const latest = events.at(-1)!;
+      return {
+        carrier: "CORREIOS",
+        trackingNumber: code,
+        currentStatus: latest.status,
+        estimatedDelivery: carrierDate(object.dtPrevista, true),
+        deliveredAt:
+          latest.status === "DELIVERED" ? latest.occurredAt : undefined,
+        events,
+      };
     };
   }
   async healthCheck() {
