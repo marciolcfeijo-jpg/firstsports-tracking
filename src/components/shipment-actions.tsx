@@ -72,13 +72,13 @@ export function ShipmentActions(p: Props) {
             (data.requestId ? ` Referência: ${data.requestId}` : ""),
         );
       if (path === "/contract-test" && data.comparison) {
-        const second = data.comparison.withoutResult;
+        const second = data.comparison.ptBR;
         setComparison(JSON.stringify(data.comparison, null, 2));
         setMessage(
-          "Com resultado=T, os Correios retornaram SRO-018. " +
+          "Com Accept-Language: *, os Correios retornaram SRO-018. " +
             (second.events !== undefined
-              ? `Sem o parâmetro, recebemos ${second.events} evento(s).`
-              : `Sem o parâmetro, a consulta falhou (${second.providerCode || second.code}).`) +
+              ? `Com pt-BR, recebemos ${second.events} evento(s).`
+              : `Com pt-BR, a consulta falhou (${second.providerCode || second.code}).`) +
             " A remessa permanece inalterada.",
         );
         return data;
@@ -149,8 +149,9 @@ export function ShipmentActions(p: Props) {
               Testar contrato dos Correios
             </button>
             <p className="small">
-              Se ocorrer SRO-018 (HTTP 400), o teste repete a consulta sem
-              resultado=T. O histórico permanece inalterado.
+              Se ocorrer SRO-018 (HTTP 400), o teste repete a consulta com pt-BR
+              em vez de * no cabeçalho Accept-Language. O histórico permanece
+              inalterado.
             </p>
           </div>
         )}

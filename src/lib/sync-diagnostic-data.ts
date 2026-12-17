@@ -36,6 +36,7 @@ export const syncDiagnosticSchema = z.object({
       z.object({
         carrier: z.literal("CORREIOS"),
         operation: z.enum(["token", "contractToken", "tracking"]),
+        acceptLanguage: z.enum(["*", "pt-BR"]).optional(),
         environment: z.enum(["production", "homologacao"]),
         httpStatus: z.number().int().min(400).max(599),
         request: z.enum([trackingRequest, defaultTrackingRequest]).optional(),

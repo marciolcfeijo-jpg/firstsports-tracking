@@ -79,6 +79,7 @@ export const correiosErrorCodePattern = /^SRO-\d{3}$/;
 export type CorreiosRequestContext = {
   carrier: "CORREIOS";
   operation: "token" | "contractToken" | "tracking";
+  acceptLanguage?: "*" | "pt-BR";
   environment: "production" | "homologacao";
 };
 export const icaroAmbiguitySchema = z.object({

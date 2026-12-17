@@ -74,6 +74,7 @@ it("authenticates server-side and requests every event for the registered object
   expect(fetcher.mock.calls[1][1].headers.Authorization).toBe(
     "Bearer synthetic-token",
   );
+  expect(fetcher.mock.calls[1][1].headers["Accept-Language"]).toBe("pt-BR");
   expect(result.events).toHaveLength(4);
   expect(result.events.map((e) => e.status)).toEqual([
     "PICKED_UP",
@@ -331,12 +332,16 @@ it("distinguishes a rejected contract token without falling back to card trackin
 });
 
 it.each([true, false])(
-  "compares only the result parameter after SRO-018 (success %s)",
+  "compares only Accept-Language after SRO-018 (success %s)",
   async (success) => {
     configure();
     const rejected = () =>
       Response.json(
-        { msgs: ["SRO-018: Permitido somente T e U para consulta PRIVATE"] },
+        {
+          msgs: [
+            "SRO-018: Permitido apenas os valores pt-BR e en-US para Accept-Language PRIVATE",
+          ],
+        },
         { status: 400 },
       );
     const fetcher = vi
@@ -353,22 +358,31 @@ it.each([true, false])(
     const result = await new CorreiosAdapter(fetcher).testContract(code);
     expect(fetcher).toHaveBeenCalledTimes(4);
     const [first, second] = fetcher.mock.calls.slice(2);
-    expect(first[0]).toBe(second[0] + "?resultado=T");
+    expect(first[0]).toBe(second[0]);
     expect(second[0]).toBe(
-      "https://api.correios.com.br/srorastro/v1/objetos/" + code,
+      "https://api.correios.com.br/srorastro/v1/objetos/" +
+        code +
+        "?resultado=T",
     );
-    expect(second[1]?.headers).toEqual(first[1]?.headers);
+    expect(first[1]?.headers).toMatchObject({ "Accept-Language": "*" });
+    expect(second[1]?.headers).toEqual({
+      ...first[1]?.headers,
+      "Accept-Language": "pt-BR",
+    });
     expect(result).toMatchObject({
       comparison: {
-        withResult: {
+        wildcard: {
+          acceptLanguage: "*",
           providerCode: "SRO-018",
-          messageExcerpt: "permitido somente t e u para consulta …",
+          messageExcerpt:
+            "permitido apenas os valores pt br e en us para accept language …",
         },
-        withoutResult: success
+        ptBR: success
           ? { events: 4 }
           : {
               providerCode: "SRO-018",
-              request: "GET /srorastro/v1/objetos/{codigoObjeto}",
+              acceptLanguage: "pt-BR",
+              request: "GET /srorastro/v1/objetos/{codigoObjeto}?resultado=T",
             },
       },
     });
