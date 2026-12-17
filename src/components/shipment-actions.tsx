@@ -24,6 +24,7 @@ type Props = {
   city: string;
   state: string;
   payerDocument: string | null;
+  canTestContract?: boolean;
   carrierCode: string;
   sellerId?: string | null;
   sellers?: { id: string; name: string; active: boolean }[];
@@ -43,7 +44,7 @@ export function ShipmentActions(p: Props) {
   async function call(path: string, body?: unknown, method = "POST") {
     setBusy(true);
     setMessage("");
-    if (path === "/sync") {
+    if (path === "/sync" || path === "/contract-test") {
       setDiagnostics(undefined);
       setResponseDiagnostics(undefined);
     }
@@ -55,9 +56,9 @@ export function ShipmentActions(p: Props) {
       });
       const data = await r.json();
       // Sync failures are persisted too: refresh the server-rendered error and log.
-      if (path === "/sync") {
+      if (path === "/sync" || path === "/contract-test") {
         setResponseDiagnostics(data.responseDiagnostics);
-        startTransition(() => router.refresh());
+        if (path === "/sync") startTransition(() => router.refresh());
       }
       if (!r.ok)
         throw new Error(
@@ -68,6 +69,14 @@ export function ShipmentActions(p: Props) {
             "Não foi possível concluir a ação") +
             (data.requestId ? ` Referência: ${data.requestId}` : ""),
         );
+      if (path === "/contract-test") {
+        setMessage(
+          "Consulta por contrato concluída. Eventos recebidos: " +
+            data.events +
+            ". A remessa foi mantida sem alterações.",
+        );
+        return data;
+      }
       if (path !== "/sync") startTransition(() => router.refresh());
       if (data.linksRevoked) setLink("");
       if (path === "/sync") setDiagnostics(data.diagnostics);
@@ -116,6 +125,20 @@ export function ShipmentActions(p: Props) {
             Gerar link seguro
           </button>
         </div>
+        {p.canTestContract && (
+          <div className="spaced">
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() => call("/contract-test")}
+            >
+              Testar contrato dos Correios
+            </button>
+            <p className="small">
+              Consulta o objeto sem alterar o histórico da remessa.
+            </p>
+          </div>
+        )}
         {link && (
           <div className="spaced">
             <label className="field">

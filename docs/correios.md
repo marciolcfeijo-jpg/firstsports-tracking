@@ -45,3 +45,11 @@ Não são registrados URL real, objeto, documentos, cartão, cabeçalhos, token 
 Após publicar, repetir a consulta e copiar o diagnóstico novo. Registros anteriores não permitem recuperar retroativamente o status HTTP descartado. HTTP 400/422 indica rejeição que exige conferir o contrato e os dados enviados; 401/403 exige verificar autenticação/permissões na operação indicada; 5xx indica erro reportado pelo serviço remoto, sem comprovar uma indisponibilidade geral.
 
 Validação com respostas simuladas; não houve teste autenticado da conta real neste ambiente. O build completo depende da geração do cliente Prisma.
+
+## Teste manual por contrato
+
+Em Ações da remessa, administradores podem usar **Testar contrato dos Correios** em objetos postais habilitados. A operação registra a tentativa administrativa e limita o uso a três testes por minuto por administrador. O teste não grava eventos, não altera a remessa e não muda a sincronização normal.
+
+O servidor usa o cartão já configurado para obter os campos `cartaoPostagem.contrato` e `cartaoPostagem.dr` (manual V2.4, p. 13). Com as mesmas credenciais Basic, testa `POST /token/v1/autentica/contrato` (p. 21) enviando `numero` e `dr`. O formato do corpo ainda requer validação em produção. O SRO recebe somente o token por contrato. Não há tentativa alternativa com o cartão se o contrato falhar.
+
+No diagnóstico, `token` identifica a etapa inicial, `contractToken` a segunda autenticação e `tracking` a consulta do objeto. Em caso de sucesso, o painel exibe a quantidade de eventos. Compare com o resultado de Atualizar rastreamento no mesmo objeto. Não compartilhe as respostas brutas dos endpoints de autenticação.

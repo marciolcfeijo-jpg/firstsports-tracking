@@ -270,3 +270,62 @@ it.each([400, 422])(
     );
   },
 );
+
+it("uses the contract associated with the card only for the isolated probe", async () => {
+  configure();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      json({
+        token: "card-token",
+        cartaoPostagem: { contrato: "0012345678", dr: 10 },
+      }),
+    )
+    .mockResolvedValueOnce(json({ token: "contract-token" }))
+    .mockResolvedValueOnce(json(payload));
+  const result = await new CorreiosAdapter(fetcher).testContract(code);
+  expect(result.events).toHaveLength(4);
+  expect(fetcher.mock.calls[1][0]).toBe(
+    "https://api.correios.com.br/token/v1/autentica/contrato",
+  );
+  expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({
+    numero: "0012345678",
+    dr: 10,
+  });
+  expect(
+    new Headers(fetcher.mock.calls[2][1]?.headers).get("Authorization"),
+  ).toBe("Bearer contract-token");
+  expect(fetcher.mock.calls[2][0]).toBe(
+    "https://api.correios.com.br/srorastro/v1/objetos/" + code + "?resultado=T",
+  );
+});
+
+it("stops before contract authentication without card metadata", async () => {
+  configure();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ token: "card-token" }));
+  await expect(
+    new CorreiosAdapter(fetcher).testContract(code),
+  ).rejects.toMatchObject({ code: "CORREIOS_CONTRACT_METADATA_MISSING" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("distinguishes a rejected contract token without falling back to card tracking", async () => {
+  configure();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      json({
+        token: "card-token",
+        cartaoPostagem: { contrato: "0012345678", dr: 10 },
+      }),
+    )
+    .mockResolvedValueOnce(new Response("private", { status: 403 }));
+  await expect(
+    new CorreiosAdapter(fetcher).testContract(code),
+  ).rejects.toMatchObject({
+    responseDiagnostics: { operation: "contractToken", httpStatus: 403 },
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
