@@ -1,4 +1,7 @@
-import type { trackingRequest } from "./correios/diagnostic";
+import type {
+  defaultTrackingRequest,
+  trackingRequest,
+} from "./correios/diagnostic";
 import { z } from "zod";
 export const statusSchema = z.enum([
   "INVOICED",
@@ -104,7 +107,7 @@ export type CarrierResponseDiagnostics =
   | (CorreiosRequestContext & {
       httpStatus: number;
       providerCode?: string;
-      request?: typeof trackingRequest;
+      request?: typeof trackingRequest | typeof defaultTrackingRequest;
       messageExcerpt?: string;
     })
   | z.infer<typeof icaroAmbiguitySchema>

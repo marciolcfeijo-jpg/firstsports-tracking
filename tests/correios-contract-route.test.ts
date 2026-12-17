@@ -39,17 +39,7 @@ it.each([true, false])(
     mocks.carrier.mockResolvedValue({ enabled });
     const probe = vi
       .spyOn(CorreiosAdapter.prototype, "testContract")
-      .mockResolvedValue({
-        carrier: "CORREIOS",
-        currentStatus: "IN_TRANSIT",
-        events: [
-          {
-            occurredAt: "2026-01-01T00:00:00Z",
-            status: "IN_TRANSIT",
-            description: "PRIVATE",
-          },
-        ],
-      });
+      .mockResolvedValue({ events: 1 });
     const result = await POST(
       new Request("http://localhost:3000/api/admin/shipments/s/contract-test", {
         method: "POST",

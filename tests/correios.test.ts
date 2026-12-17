@@ -284,7 +284,7 @@ it("uses the contract associated with the card only for the isolated probe", asy
     .mockResolvedValueOnce(json({ token: "contract-token" }))
     .mockResolvedValueOnce(json(payload));
   const result = await new CorreiosAdapter(fetcher).testContract(code);
-  expect(result.events).toHaveLength(4);
+  expect(result).toEqual({ events: 4 });
   expect(fetcher.mock.calls[1][0]).toBe(
     "https://api.correios.com.br/token/v1/autentica/contrato",
   );
@@ -327,5 +327,67 @@ it("distinguishes a rejected contract token without falling back to card trackin
   ).rejects.toMatchObject({
     responseDiagnostics: { operation: "contractToken", httpStatus: 403 },
   });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])(
+  "compares only the result parameter after SRO-018 (success %s)",
+  async (success) => {
+    configure();
+    const rejected = () =>
+      Response.json(
+        { msgs: ["SRO-018: Permitido somente T e U para consulta PRIVATE"] },
+        { status: 400 },
+      );
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          token: "PRIVATE_CARD",
+          cartaoPostagem: { contrato: "0012345678", dr: 10 },
+        }),
+      )
+      .mockResolvedValueOnce(json({ token: "PRIVATE_TOKEN" }))
+      .mockResolvedValueOnce(rejected())
+      .mockResolvedValueOnce(success ? json(payload) : rejected());
+    const result = await new CorreiosAdapter(fetcher).testContract(code);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    const [first, second] = fetcher.mock.calls.slice(2);
+    expect(first[0]).toBe(second[0] + "?resultado=T");
+    expect(second[0]).toBe(
+      "https://api.correios.com.br/srorastro/v1/objetos/" + code,
+    );
+    expect(second[1]?.headers).toEqual(first[1]?.headers);
+    expect(result).toMatchObject({
+      comparison: {
+        withResult: {
+          providerCode: "SRO-018",
+          messageExcerpt: "permitido somente t e u para consulta …",
+        },
+        withoutResult: success
+          ? { events: 4 }
+          : {
+              providerCode: "SRO-018",
+              request: "GET /srorastro/v1/objetos/{codigoObjeto}",
+            },
+      },
+    });
+    expect(JSON.stringify(result)).not.toMatch(
+      /PRIVATE|AA123456789BR|0012345678/,
+    );
+  },
+);
+
+it("does not retry SRO-018 during ordinary tracking", async () => {
+  configure();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ token: "test" }))
+    .mockResolvedValueOnce(
+      Response.json({ msgs: ["SRO-018: falha"] }, { status: 400 }),
+    );
+  await expect(
+    new CorreiosAdapter(fetcher).trackShipment(input),
+  ).rejects.toMatchObject({ code: "UPSTREAM_HTTP_ERROR" });
   expect(fetcher).toHaveBeenCalledTimes(2);
 });

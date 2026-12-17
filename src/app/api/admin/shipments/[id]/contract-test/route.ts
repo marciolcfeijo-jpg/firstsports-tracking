@@ -5,7 +5,7 @@ import { apiError, checkOrigin, HttpError, rateLimit } from "@/lib/security";
 import { CorreiosAdapter } from "../../../../../../../integrations/carriers/correios";
 import { CarrierError } from "../../../../../../../integrations/carriers/types";
 
-export const maxDuration = 60;
+export const maxDuration = 75;
 
 export async function POST(
   request: Request,
@@ -50,7 +50,7 @@ export async function POST(
       },
     });
     const result = await new CorreiosAdapter().testContract(code);
-    return Response.json({ events: result.events.length });
+    return Response.json(result);
   } catch (error) {
     if (error instanceof CarrierError)
       return Response.json(

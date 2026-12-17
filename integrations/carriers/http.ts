@@ -1,4 +1,8 @@
-import { safeMessage, trackingRequest } from "./correios/diagnostic";
+import {
+  safeMessage,
+  trackingRequest,
+  defaultTrackingRequest,
+} from "./correios/diagnostic";
 import {
   CarrierError,
   correiosErrorCodePattern,
@@ -90,7 +94,11 @@ export async function carrierRequest(
               ...context,
               httpStatus: response.status,
               ...(context.operation === "tracking"
-                ? { request: trackingRequest }
+                ? {
+                    request: url.endsWith("?resultado=T")
+                      ? trackingRequest
+                      : defaultTrackingRequest,
+                  }
                 : {}),
               ...details,
             }
