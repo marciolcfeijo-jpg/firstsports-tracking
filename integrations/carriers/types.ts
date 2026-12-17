@@ -75,7 +75,7 @@ export interface CarrierTrackingAdapter {
 export const correiosErrorCodePattern = /^SRO-\d{3}$/;
 export type CorreiosRequestContext = {
   carrier: "CORREIOS";
-  operation: "token" | "tracking";
+  operation: "token" | "contractToken" | "tracking";
   environment: "production" | "homologacao";
 };
 export const icaroAmbiguitySchema = z.object({

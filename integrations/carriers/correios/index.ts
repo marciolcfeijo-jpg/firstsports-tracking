@@ -82,9 +82,20 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
     );
   }
   async trackShipment(input: TrackingInput): Promise<TrackingResult> {
+    return this.lookup(input.trackingCode, false);
+  }
+
+  async testContract(code: string) {
+    return this.lookup(code, true);
+  }
+
+  private async lookup(
+    trackingCode: string | undefined,
+    contractTest: boolean,
+  ): Promise<TrackingResult> {
     const config = this.validateConfiguration();
     if (!config.valid) throw new CarrierError(config.reason!, false);
-    const code = input.trackingCode?.trim().toUpperCase();
+    const code = trackingCode?.trim().toUpperCase();
     if (!code || !/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(code))
       throw new CarrierError("TRACKING_CODE_REQUIRED", false);
     const host =
@@ -96,29 +107,62 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
         ? ("homologacao" as const)
         : ("production" as const);
     // Generate a fresh token server-side. No token or carrier payload is logged or persisted.
-    const rawToken = await carrierRequest(
-      host + "/token/v1/autentica/cartaopostagem",
-      {
-        method: "POST",
-        headers: {
-          Authorization:
-            "Basic " +
-            Buffer.from(
-              process.env.CORREIOS_USERNAME +
-                ":" +
-                process.env.CORREIOS_ACCESS_CODE,
-            ).toString("base64"),
-          "Content-Type": "application/json",
-          Accept: "application/json",
+    const token = async (
+      operation: "token" | "contractToken",
+      body: { numero: string; dr?: number },
+    ) => {
+      const path = operation === "token" ? "cartaopostagem" : "contrato";
+      const response = await carrierRequest(
+        host + "/token/v1/autentica/" + path,
+        {
+          method: "POST",
+          headers: {
+            Authorization:
+              "Basic " +
+              Buffer.from(
+                process.env.CORREIOS_USERNAME +
+                  ":" +
+                  process.env.CORREIOS_ACCESS_CODE,
+              ).toString("base64"),
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify({ numero: process.env.CORREIOS_POSTING_CARD }),
-      },
-      this.fetcher,
-      false,
-      { carrier: "CORREIOS", operation: "token", environment },
-    );
-    const auth = z.object({ token: z.string().min(1) }).safeParse(rawToken);
-    if (!auth.success) throw new CarrierError("INVALID_CORREIOS_TOKEN", false);
+        this.fetcher,
+        false,
+        { carrier: "CORREIOS", operation, environment },
+      );
+      const parsed = z
+        .object({
+          token: z.string().min(1),
+          cartaoPostagem: z.unknown().optional(),
+        })
+        .safeParse(response);
+      if (!parsed.success)
+        throw new CarrierError("INVALID_CORREIOS_TOKEN", false);
+      return parsed.data;
+    };
+    let auth = await token("token", {
+      numero: process.env.CORREIOS_POSTING_CARD!,
+    });
+    if (contractTest) {
+      const card = z
+        .object({
+          contrato: z.string().regex(/^\d+$/),
+          dr: z.union([
+            z.number().int().positive(),
+            z.string().regex(/^\d+$/).transform(Number),
+          ]),
+        })
+        .safeParse(auth.cartaoPostagem);
+      if (!card.success)
+        throw new CarrierError("CORREIOS_CONTRACT_METADATA_MISSING", false);
+      auth = await token("contractToken", {
+        numero: card.data.contrato,
+        dr: card.data.dr,
+      });
+    }
     const raw = await carrierRequest(
       host +
         "/srorastro/v1/objetos/" +
@@ -127,7 +171,7 @@ export class CorreiosAdapter implements CarrierTrackingAdapter {
       {
         method: "GET",
         headers: {
-          Authorization: "Bearer " + auth.data.token,
+          Authorization: "Bearer " + auth.token,
           Accept: "application/json",
         },
       },

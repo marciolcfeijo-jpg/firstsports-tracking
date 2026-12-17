@@ -34,7 +34,7 @@ export const syncDiagnosticSchema = z.object({
       icaroAmbiguitySchema,
       z.object({
         carrier: z.literal("CORREIOS"),
-        operation: z.enum(["token", "tracking"]),
+        operation: z.enum(["token", "contractToken", "tracking"]),
         environment: z.enum(["production", "homologacao"]),
         httpStatus: z.number().int().min(400).max(599),
         request: z.literal(trackingRequest).optional(),

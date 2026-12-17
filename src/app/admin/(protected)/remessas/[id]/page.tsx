@@ -281,6 +281,7 @@ export default async function Detail({
             carriers={carriers}
             sellerId={s.sellerId}
             sellers={sellers}
+            canTestContract={user.role === "ADMIN" && isPostal && enabled}
             canWrite={user.role !== "VIEWER"}
           />
           <ShipmentRevisions revisions={revisions} />
