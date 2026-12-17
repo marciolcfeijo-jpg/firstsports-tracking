@@ -1,4 +1,8 @@
 import {
+  safeMessageSchema,
+  trackingRequest,
+} from "../../integrations/carriers/correios/diagnostic";
+import {
   alfaDiagnosticFieldNames,
   correiosErrorCodePattern,
   icaroAmbiguitySchema,
@@ -33,6 +37,8 @@ export const syncDiagnosticSchema = z.object({
         operation: z.enum(["token", "tracking"]),
         environment: z.enum(["production", "homologacao"]),
         httpStatus: z.number().int().min(400).max(599),
+        request: z.literal(trackingRequest).optional(),
+        messageExcerpt: safeMessageSchema.optional(),
         providerCode: z.string().regex(correiosErrorCodePattern).optional(),
       }),
       z.object({

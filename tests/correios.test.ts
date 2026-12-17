@@ -235,3 +235,38 @@ it.each([
     expect(JSON.stringify(error)).not.toContain("PRIVATE");
   },
 );
+
+it.each([400, 422])(
+  "filters SRO explanations and reports the request template on HTTP %i",
+  async (status) => {
+    configure();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ token: "PRIVATE_TOKEN" }))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            msgs: [
+              "SRO-018: Objeto AA123456789BR não vinculado ao cartão 1234567890. PRIVATE_TOKEN cliente@example.test https://example.test/objeto 111.222.333-44",
+            ],
+          },
+          { status },
+        ),
+      );
+    const error = await new CorreiosAdapter(fetcher)
+      .trackShipment(input)
+      .catch((error: unknown) => error);
+    expect(error).toMatchObject({
+      responseDiagnostics: {
+        operation: "tracking",
+        providerCode: "SRO-018",
+        httpStatus: status,
+        request: "GET /srorastro/v1/objetos/{codigoObjeto}?resultado=T",
+        messageExcerpt: "objeto … não vinculado ao cartão …",
+      },
+    });
+    expect(JSON.stringify(error)).not.toMatch(
+      /PRIVATE|123456|example|111\.222/,
+    );
+  },
+);

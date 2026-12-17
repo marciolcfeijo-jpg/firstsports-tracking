@@ -132,6 +132,8 @@ it("persists safe Correios HTTP context and strips unknown payload fields", asyn
       environment: "production",
       httpStatus: 400,
       providerCode: "SRO-019",
+      messageExcerpt: "parâmetro … inválido",
+      request: "GET /srorastro/v1/objetos/{codigoObjeto}?resultado=T",
     }),
   );
   expect(diagnostic.response).toEqual({
@@ -140,8 +142,16 @@ it("persists safe Correios HTTP context and strips unknown payload fields", asyn
     environment: "production",
     httpStatus: 400,
     providerCode: "SRO-019",
+    messageExcerpt: "parâmetro … inválido",
+    request: "GET /srorastro/v1/objetos/{codigoObjeto}?resultado=T",
   });
   expect(create).toHaveBeenCalled();
+  expect(
+    syncDiagnosticSchema.safeParse({
+      ...diagnostic,
+      response: { ...diagnostic.response, messageExcerpt: "objeto PRIVATE" },
+    }).success,
+  ).toBe(false);
   const safe = syncDiagnosticSchema.parse({
     ...diagnostic,
     response: {
