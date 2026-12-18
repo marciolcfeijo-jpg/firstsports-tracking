@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { apiError, checkOrigin, noStore, rateLimit } from "@/lib/security";
 import {
   bulkSummary,
+  finishBulkSync,
   startBulkSync,
   processBulkSync,
   pauseBulkSync,
@@ -19,7 +20,12 @@ const actionSchema = z.discriminatedUnion("action", [
       .max(50)
       .optional(),
   }),
-  z.object({ action: z.literal("next"), runId: z.uuid() }),
+  z.object({
+    action: z.literal("next"),
+    runId: z.uuid(),
+    probesOnly: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal("finish"), runId: z.uuid() }),
   z.object({ action: z.literal("pause"), runId: z.uuid() }),
   z.object({ action: z.literal("retry"), runId: z.uuid() }),
 ]);
@@ -42,6 +48,10 @@ export async function POST(request: Request) {
         headers: noStore,
       });
     }
+    if (body.action === "finish")
+      return Response.json(await finishBulkSync(body.runId, actor.id), {
+        headers: noStore,
+      });
     if (body.action === "retry") {
       await rateLimit("bulk-sync:retry:" + actor.id, 3, 60);
       return Response.json(await retryBlockedCarriers(body.runId, actor.id), {
@@ -50,7 +60,13 @@ export async function POST(request: Request) {
     }
     return Response.json(
       await (body.action === "next"
-        ? processBulkSync(body.runId, actor.id)
+        ? processBulkSync(
+            body.runId,
+            actor.id,
+            undefined,
+            undefined,
+            body.probesOnly,
+          )
         : pauseBulkSync(body.runId, actor.id)),
       { headers: noStore },
     );

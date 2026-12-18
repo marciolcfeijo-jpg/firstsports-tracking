@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
   auth: vi.fn(),
   start: vi.fn(),
+  finish: vi.fn(),
   limit: vi.fn(),
 }));
 vi.mock("../src/lib/auth", () => ({ requireAdmin: mock.auth }));
@@ -16,6 +17,7 @@ vi.mock("../src/lib/security", async (original) => ({
 }));
 vi.mock("../src/lib/bulk-sync", () => ({
   startBulkSync: mock.start,
+  finishBulkSync: mock.finish,
   bulkSummary: vi.fn(),
   processBulkSync: vi.fn(),
   pauseBulkSync: vi.fn(),
@@ -89,4 +91,16 @@ it("keeps origin and rate-limit protections for selected updates", async () => {
     (await POST(request({ action: "start", shipmentIds: ["one"] }))).status,
   ).toBe(429);
   expect(mock.start).not.toHaveBeenCalled();
+});
+
+it("ends only the requested run after verifying permission and origin", async () => {
+  const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  mock.finish.mockResolvedValue({ status: "DONE" });
+  const body = { action: "finish", runId };
+  expect((await POST(request(body, "https://evil.example"))).status).toBe(403);
+  expect((await POST(request({ ...body, runId: "invalid" }))).status).toBe(400);
+  expect(mock.finish).not.toHaveBeenCalled();
+  expect((await POST(request(body))).status).toBe(200);
+  expect(mock.auth).toHaveBeenCalledWith(["ADMIN", "OPERATOR"]);
+  expect(mock.finish).toHaveBeenCalledWith(runId, "operator");
 });
