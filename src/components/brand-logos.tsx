@@ -4,6 +4,7 @@ import Link from "next/link";
 type LogoArtwork = {
   name: string;
   file: string;
+  href: string;
   width: number;
   height: number;
   // Frame the visible artwork within the whitespace of the supplied JPEG.
@@ -14,6 +15,7 @@ const partners: LogoArtwork[] = [
   {
     name: "Joma",
     file: "joma",
+    href: "https://www.joma.com.br/",
     width: 1096,
     height: 899,
     frame: [24, 400, 1053, 144],
@@ -21,6 +23,7 @@ const partners: LogoArtwork[] = [
   {
     name: "uhlsport",
     file: "uhlsport",
+    href: "https://www.uhlsport.com.br/",
     width: 236,
     height: 236,
     frame: [6, 85, 224, 65],
@@ -28,6 +31,7 @@ const partners: LogoArtwork[] = [
   {
     name: "Kempa",
     file: "kempa",
+    href: "https://kempa.com.br/",
     width: 297,
     height: 270,
     frame: [43, 100, 211, 74],
@@ -35,6 +39,7 @@ const partners: LogoArtwork[] = [
   {
     name: "Spalding",
     file: "spalding",
+    href: "https://www.spaldingbrasil.com.br/",
     width: 258,
     height: 259,
     frame: [12, 79, 234, 101],
@@ -98,8 +103,16 @@ export function PartnerLogos() {
   return (
     <ul className="partner-logos" aria-label="Marcas distribuídas">
       {partners.map((artwork) => (
-        <li className="partner-logo" key={artwork.file}>
-          <LogoArt artwork={artwork} />
+        <li key={artwork.file}>
+          <a
+            className="partner-logo"
+            href={artwork.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Site da ${artwork.name} (abre em nova aba)`}
+          >
+            <LogoArt artwork={artwork} />
+          </a>
         </li>
       ))}
     </ul>
