@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import type { BulkSummary } from "@/lib/bulk-sync";
@@ -306,6 +307,20 @@ export function BulkTracking() {
                               .sort((a, b) => b[1] - a[1])
                               .map(([code, n]) => `${code} (×${n})`)
                               .join(" · ") || "—"}
+                            {v.lastInvalidAlfaId && (
+                              <div className="mt-1">
+                                <Link
+                                  className="underline"
+                                  prefetch={false}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  href={`/admin/remessas/${encodeURIComponent(v.lastInvalidAlfaId)}`}
+                                >
+                                  Ver última remessa com resposta incompatível
+                                  da ALFA
+                                </Link>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -346,8 +361,8 @@ export function BulkTracking() {
             Retestar transportadoras suspensas
           </button>
           <span className="small">
-            Até 3 transportadoras por rodada, uma remessa por transportadora. Se
-            a primeira consulta falhar, a transportadora volta a ficar suspensa.
+            Até 3 transportadoras por rodada, uma remessa por transportadora.
+            Uma resposta incompatível isolada da ALFA não suspende a fila.
           </span>
         </div>
       )}

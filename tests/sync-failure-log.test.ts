@@ -201,3 +201,55 @@ it.each([true, false])(
     }
   },
 );
+
+it.each(["recovered", "invalid", "auth"])(
+  "bounds ALFA retries and saves only one final bulk result (%s)",
+  async (scenario) => {
+    vi.useFakeTimers();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mock.log.mockClear();
+    mock.save.mockClear();
+    const track = vi
+      .fn()
+      .mockRejectedValue(new CarrierError("INVALID_ALFA_RESPONSE", false));
+    if (scenario === "auth")
+      track.mockRejectedValueOnce(new CarrierError("AUTH_FAILED", false));
+    if (scenario === "recovered")
+      track
+        .mockRejectedValueOnce(new CarrierError("INVALID_ALFA_RESPONSE", false))
+        .mockResolvedValueOnce({
+          carrier: "ALFA",
+          currentStatus: "IN_TRANSIT",
+          events: [],
+        });
+    try {
+      const pending = syncShipment(
+        "s",
+        {
+          validateConfiguration: () => ({ valid: true }),
+          trackShipment: track,
+          normalizeEvents: () => [],
+          healthCheck: async () => ({ ok: true }),
+        },
+        undefined,
+        new Date(),
+        undefined,
+        undefined,
+        "bulk",
+      );
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(track).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await pending;
+      expect(track).toHaveBeenCalledTimes(scenario === "auth" ? 1 : 2);
+      if (scenario !== "auth")
+        expect(track.mock.calls[1]).toEqual(track.mock.calls[0]);
+      expect(result.ok).toBe(scenario === "recovered");
+      expect(mock.log).toHaveBeenCalledTimes(1);
+      expect(mock.save).toHaveBeenCalledTimes(scenario === "recovered" ? 1 : 0);
+    } finally {
+      vi.useRealTimers();
+      spy.mockRestore();
+    }
+  },
+);

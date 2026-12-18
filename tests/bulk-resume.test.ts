@@ -104,9 +104,7 @@ it("pauses with blocked pending shipments instead of claiming that the entire qu
     })
     .mockResolvedValue(null);
   const run = vi.fn(async (id: string) =>
-    id === "old-alfa"
-      ? { ok: false, code: "INVALID_ALFA_RESPONSE" }
-      : { ok: true },
+    id === "old-alfa" ? { ok: false, code: "AUTH_FAILED" } : { ok: true },
   );
   const summary = await processBulkSync(
     mock.batch.runId,
@@ -126,7 +124,7 @@ it("pauses with blocked pending shipments instead of claiming that the entire qu
     remaining: 1,
     eligible: 0,
     busy: false,
-    errors: { ALFA: "INVALID_ALFA_RESPONSE" },
+    errors: { ALFA: "AUTH_FAILED" },
   });
 });
 it("explicitly retries the same run without clearing counters or modifying shipment retry schedules", async () => {
@@ -365,4 +363,60 @@ it("limits a retest to suspended carriers and removes successful probes from the
   });
   expect(summary?.stats.ALFA.probe).toBe(false);
   expect(summary?.stats.ICARO.probe).toBe(true);
+});
+
+it("continues ALFA after one invalid payload and links the failed shipment", async () => {
+  mock.find
+    .mockResolvedValueOnce({ id: "bad", carrier: { code: "ALFA" } })
+    .mockResolvedValueOnce({ id: "good", carrier: { code: "ALFA" } })
+    .mockResolvedValue(null);
+  const run = vi.fn(async (id: string) =>
+    id === "bad" ? { ok: false, code: "INVALID_ALFA_RESPONSE" } : { ok: true },
+  );
+  const summary = await processBulkSync(
+    mock.batch.runId,
+    "operator",
+    run,
+    async () => {},
+  );
+  expect(summary).toMatchObject({
+    processed: 2,
+    succeeded: 1,
+    failed: 1,
+    errors: {},
+    stats: {
+      ALFA: { lastInvalidAlfaId: "bad", reasons: { INVALID_ALFA_RESPONSE: 1 } },
+    },
+  });
+  expect(mock.batch.blockedCarriers).toEqual([]);
+  expect(run).toHaveBeenCalledWith(
+    "good",
+    undefined,
+    undefined,
+    mock.batch.cutoff,
+    undefined,
+    undefined,
+    "bulk",
+  );
+});
+
+it("allows an isolated ALFA format failure on a legacy probe but stops at five consecutive failures", async () => {
+  mock.batch.blockedCarriers = ["ALFA"];
+  mock.batch.errors = { ALFA: "INVALID_ALFA_RESPONSE" };
+  await retryBlockedCarriers(mock.batch.runId, "operator");
+  const run = vi.fn(async () => ({ ok: false, code: "INVALID_ALFA_RESPONSE" }));
+  const round = (probe = false) =>
+    processBulkSync(mock.batch.runId, "operator", run, async () => {}, probe);
+  mock.find
+    .mockResolvedValueOnce({ id: "1", carrier: { code: "ALFA" } })
+    .mockResolvedValue(null);
+  expect((await round(true))?.errors).toEqual({});
+  for (let i = 2; i <= 5; i++)
+    mock.find.mockResolvedValueOnce({
+      id: String(i),
+      carrier: { code: "ALFA" },
+    });
+  expect((await round())?.errors).toEqual({});
+  expect((await round())?.errors).toEqual({ ALFA: "INVALID_ALFA_RESPONSE" });
+  expect(mock.batch.blockedCarriers).toEqual(["ALFA"]);
 });

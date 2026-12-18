@@ -20,7 +20,7 @@ API administrativa: GET/POST `/api/admin/shipments/sync-pending`, sem cache, ses
 
 Após corrigir credenciais, configuração ou contrato de resposta, use **Retestar transportadoras suspensas**. A ação é explícita, autorizada a ADMIN/OPERATOR, protegida por origem e limitada a três por minuto. Ela remove somente as suspensões deste lote e continua a mesma execução; preserva totais, sucessos, falhas já registradas, locks e `nextSyncAt` de cada remessa. Não antecipa retentativas nem reabre entregas concluídas.
 
-Se a integração voltar a falhar, a transportadora é suspensa novamente pelas regras existentes. Remessas de outras transportadoras continuam elegíveis. Não há retry infinito automático de uma API com problema. O painel testa até três transportadoras suspensas, uma remessa por transportadora, e pausa ao fim da rodada. Se o primeiro teste falhar, a transportadora volta a ficar suspensa. A ação só vale para lotes abertos. A ação gera auditoria `BULK_SYNC_RETRY_CARRIERS`.
+Se a integração voltar a falhar, a transportadora é suspensa novamente pelas regras existentes. Remessas de outras transportadoras continuam elegíveis. Não há retry infinito automático de uma API com problema. O painel testa até três transportadoras suspensas, uma remessa por transportadora, e pausa ao fim da rodada. Se o primeiro teste falhar, a transportadora volta a ficar suspensa, exceto quando a ALFA retorna INVALID_ALFA_RESPONSE. A ação só vale para lotes abertos. A ação gera auditoria `BULK_SYNC_RETRY_CARRIERS`.
 
 A prioridade por emissão não corrige dados inválidos ou incompatibilidades de API. A Braspress documenta uma janela de consulta de 90 dias da emissão do conhecimento; ordenar NFs antigas não amplia esse limite. Não excluímos automaticamente uma remessa com base apenas na data da NF, porque ela não é necessariamente a data do conhecimento.
 
@@ -29,3 +29,9 @@ A prioridade por emissão não corrige dados inválidos ou incompatibilidades de
 Use **Testar até 3 pendentes** para iniciar com uma rodada real. Os resultados são gravados. Se ainda houver fila, o painel pausa. É possível processar mais três ou retomar continuamente. **Encerrar lote** libera a seleção após confirmação, desde que não haja rodada em andamento. A operação registra `BULK_SYNC_FINISH` e preserva os prazos e históricos das remessas. Um novo lote reinicia o resumo e as suspensões.
 
 Além das suspensões imediatas por erros de integração, cinco erros consecutivos ou oito nas últimas dez consultas suspendem a transportadora cadastrada no lote. A contagem atravessa rodadas e pausas. Conflitos de execução não contam. Remessas cadastradas como Olist compartilham o contador mesmo quando a consulta utiliza os Correios. O detalhamento por código começa após a publicação desta versão. Lotes antigos mantêm os totais originais.
+
+## Resposta incompatível da ALFA
+
+No lote, se a validação do JSON retornar `INVALID_ALFA_RESPONSE`, o portal aguarda dois segundos e repete uma única vez a consulta da mesma nota com os bloqueios ainda ativos. O painel conta um resultado por remessa. Se a segunda resposta também for incompatível, a falha fica registrada na remessa, com um link na linha da ALFA para conferir o diagnóstico. A fila segue até atingir os limites de falhas repetidas. Falhas de autenticação e de limite de chamadas continuam suspendendo a transportadora imediatamente.
+
+Para um lote já suspenso pela regra anterior, use **Retestar transportadoras suspensas** e depois **Retomar atualização do lote**. O reteste respeita o prazo de cada remessa e pode consultar outra nota elegível. O link de diagnóstico aparece somente para novas falhas de formato.
