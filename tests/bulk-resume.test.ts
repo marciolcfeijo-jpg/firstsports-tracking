@@ -48,6 +48,7 @@ vi.mock("../src/lib/db", () => ({
 }));
 import {
   processBulkSync,
+  finishBulkSync,
   retryBlockedCarriers,
   startBulkSync,
 } from "../src/lib/bulk-sync";
@@ -266,4 +267,102 @@ it("clears the previous selection when starting a new global queue after complet
   expect(summary?.selectedCount).toBe(0);
   for (const [query] of mock.count.mock.calls)
     expect(query.where).not.toHaveProperty("id");
+});
+
+it.each([
+  [false, false, false, false, false],
+  [false, false, true, false, false, false, true, false, false, false],
+])(
+  "persists a failure window between rounds %#",
+  async (...results: boolean[]) => {
+    for (const [i] of results.entries())
+      mock.find.mockResolvedValueOnce({
+        id: String(i),
+        carrier: { code: "ALFA" },
+      });
+    mock.find.mockResolvedValue(null);
+    const run = vi.fn(async (id: string) =>
+      results[Number(id)] ? { ok: true } : { ok: false, code: "NOT_FOUND" },
+    );
+    const round = () =>
+      processBulkSync(mock.batch.runId, "operator", run, async () => {});
+    const first = await round();
+    expect(first?.errors).toEqual({});
+    for (let i = 3; i < results.length; i += 3) await round();
+    expect(mock.batch.blockedCarriers).toEqual(["ALFA"]);
+    const resumed = await retryBlockedCarriers(mock.batch.runId, "operator");
+    const failures = results.filter((v) => !v).length;
+    expect(resumed?.stats.ALFA.reasons).toEqual({ NOT_FOUND: failures });
+    mock.find.mockResolvedValueOnce({ id: "100", carrier: { code: "ALFA" } });
+    const probe = await round();
+    expect(probe?.errors).toEqual({ ALFA: "NOT_FOUND" });
+    expect(probe?.stats.ALFA.failed).toBe(failures + 1);
+  },
+);
+it("ends a paused batch without changing shipments, counters or deadlines", async () => {
+  Object.assign(mock.batch, {
+    processed: 20,
+    failed: 19,
+    succeeded: 1,
+    errors: { ALFA: "INVALID_ALFA_RESPONSE" },
+  });
+  const summary = await finishBulkSync(mock.batch.runId, "operator");
+  expect(summary).toMatchObject({
+    status: "DONE",
+    processed: 20,
+    failed: 19,
+    succeeded: 1,
+    errors: { ALFA: "INVALID_ALFA_RESPONSE" },
+  });
+  expect(mock.shipmentUpdate).not.toHaveBeenCalled();
+  expect(mock.audit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ action: "BULK_SYNC_FINISH" }),
+    }),
+  );
+});
+it("refuses to end a leased batch", async () => {
+  mock.update.mockResolvedValue({ count: 0 });
+  await expect(finishBulkSync(mock.batch.runId, "operator")).rejects.toThrow(
+    "andamento",
+  );
+  expect(mock.audit).not.toHaveBeenCalled();
+});
+it("requires invoices and excludes missing Olist tracking codes from the queue", async () => {
+  mock.batch.status = "DONE";
+  await startBulkSync("operator");
+  expect(mock.count.mock.calls[0][0].where).toMatchObject({
+    invoices: { some: {} },
+    OR: [
+      { carrier: { code: { not: "OLIST" } } },
+      {
+        carrier: { code: "OLIST" },
+        olistTrackingCode: { not: null },
+        NOT: { olistTrackingCode: "" },
+      },
+    ],
+  });
+});
+
+it("limits a retest to suspended carriers and removes successful probes from the round", async () => {
+  mock.batch.blockedCarriers = ["ALFA", "ICARO"];
+  await retryBlockedCarriers(mock.batch.runId, "operator");
+  mock.find
+    .mockResolvedValueOnce({ id: "a", carrier: { code: "ALFA" } })
+    .mockResolvedValue(null);
+  const summary = await processBulkSync(
+    mock.batch.runId,
+    "operator",
+    async () => ({ ok: true }),
+    async () => {},
+    true,
+  );
+  expect(mock.find.mock.calls[0][0].where.AND).toContainEqual({
+    carrier: { code: { in: ["ALFA", "ICARO"] } },
+  });
+  expect(mock.find.mock.calls[1][0].where.AND).toContainEqual({
+    carrier: { code: { in: ["ICARO"] } },
+  });
+  expect(summary?.stats.ALFA.probe).toBe(false);
+  expect(summary?.stats.ICARO.probe).toBe(true);
 });

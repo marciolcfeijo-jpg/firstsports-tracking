@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { syncShipment } from "./sync";
 import { HttpError } from "./security";
 const ID = "pending";
 const STOP_CARRIER = new Set([
   "AUTH_FAILED",
+  "CORREIOS_DISABLED",
+  "OLIST_ENVIOS_NOT_CONNECTED",
+  "OLIST_ENVIOS_CONFIG_MISSING",
+  "INVALID_OLIST_ENVIOS_RESPONSE",
   "RATE_LIMITED",
   "CREDENTIALS_MISSING",
   "UNSUPPORTED_CARRIER",
@@ -34,7 +38,70 @@ const STOP_CARRIER = new Set([
   "ICARO_HISTORY_LIMIT",
   "SYNC_FAILED",
 ]);
+type CarrierStats = {
+  succeeded: number;
+  failed: number;
+  recent: boolean[];
+  reasons: Record<string, number>;
+  probe: boolean;
+};
+type BatchReport = {
+  errors: Record<string, string>;
+  stats: Record<string, CarrierStats>;
+};
+// Older runs stored just the carrier-to-error map in this JSON column.
+function report(value: unknown): BatchReport {
+  if (
+    value &&
+    typeof value === "object" &&
+    "stats" in value &&
+    "errors" in value
+  )
+    return value as BatchReport;
+  return { errors: { ...(value as Record<string, string>) }, stats: {} };
+}
+function carrierStats(state: BatchReport, carrier: string): CarrierStats {
+  if (!Object.hasOwn(state.stats, carrier))
+    state.stats[carrier] = {
+      succeeded: 0,
+      failed: 0,
+      recent: [],
+      reasons: {},
+      probe: false,
+    };
+  return state.stats[carrier];
+}
+function recordAttempt(
+  state: BatchReport,
+  carrier: string,
+  result: { ok: boolean; code?: string },
+) {
+  const stats = carrierStats(state, carrier);
+  stats.recent = [...stats.recent, result.ok].slice(-10);
+  const probe = stats.probe;
+  stats.probe = false;
+  if (result.ok) {
+    stats.succeeded++;
+    return false;
+  }
+  stats.failed++;
+  const code =
+    result.code && /^[A-Z][A-Z0-9_]{0,79}$/.test(result.code)
+      ? result.code
+      : "UNKNOWN_ERROR";
+  stats.reasons[code] = (stats.reasons[code] ?? 0) + 1;
+  const consecutive =
+    stats.recent.length >= 5 && !stats.recent.slice(-5).some(Boolean);
+  const frequent =
+    stats.recent.length === 10 && stats.recent.filter(Boolean).length <= 2;
+  if (probe || STOP_CARRIER.has(code) || consecutive || frequent) {
+    state.errors[carrier] = code;
+    return true;
+  }
+  return false;
+}
 export type BulkSummary = {
+  stats: BatchReport["stats"];
   selectedCount: number;
   runId: string;
   status: string;
@@ -55,6 +122,15 @@ function pendingWhere(
   return {
     ...(shipmentIds.length ? { id: { in: shipmentIds } } : {}),
     status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] },
+    invoices: { some: {} },
+    OR: [
+      { carrier: { code: { not: "OLIST" } } },
+      {
+        carrier: { code: "OLIST" },
+        olistTrackingCode: { not: null },
+        NOT: { olistTrackingCode: "" },
+      },
+    ],
     nextSyncAt: { lte: cutoff },
     carrier: { enabled: true, code: { notIn: blocked } },
   };
@@ -92,7 +168,7 @@ export async function bulkSummary(
     remaining,
     eligible,
     busy: !!batch.leaseUntil && batch.leaseUntil > new Date(),
-    errors: batch.errors as Record<string, string>,
+    ...report(batch.errors),
   };
 }
 export async function startBulkSync(actorId: string, selection?: string[]) {
@@ -172,6 +248,7 @@ export async function processBulkSync(
   run: typeof syncShipment = syncShipment,
   pace: () => Promise<void> = () =>
     new Promise((resolve) => setTimeout(resolve, 1000)),
+  probesOnly = false,
 ) {
   const token = randomUUID();
   const claim = await db.bulkSync.updateMany({
@@ -194,8 +271,8 @@ export async function processBulkSync(
     );
   try {
     const batch = await db.bulkSync.findUniqueOrThrow({ where: { id: ID } });
-    const blocked = new Set(batch.blockedCarriers);
-    const errors = { ...(batch.errors as Record<string, string>) };
+    const blocked = new Set<string>(batch.blockedCarriers);
+    const state = report(batch.errors);
     const seen: string[] = [];
     let processed = 0;
     // Leave time for the final carrier call and persistence before Vercel's 120s limit.
@@ -207,6 +284,19 @@ export async function processBulkSync(
         where: {
           AND: [
             pendingWhere(batch.cutoff, [...blocked], batch.shipmentIds),
+            ...(probesOnly
+              ? [
+                  {
+                    carrier: {
+                      code: {
+                        in: Object.keys(state.stats).filter(
+                          (key) => state.stats[key].probe,
+                        ),
+                      },
+                    },
+                  },
+                ]
+              : []),
             { id: { notIn: seen } },
             { OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] },
             {
@@ -232,10 +322,8 @@ export async function processBulkSync(
       }
       if (result.skipped) continue;
       processed++;
-      if (!result.ok && STOP_CARRIER.has(result.code || "")) {
+      if (recordAttempt(state, shipment.carrier.code, result))
         blocked.add(shipment.carrier.code);
-        errors[shipment.carrier.code] = result.code!;
-      }
       await db.bulkSync.updateMany({
         where: { id: ID, runId, leaseToken: token },
         data: {
@@ -243,7 +331,7 @@ export async function processBulkSync(
           succeeded: { increment: result.ok ? 1 : 0 },
           failed: { increment: result.ok ? 0 : 1 },
           blockedCarriers: [...blocked],
-          errors,
+          errors: state,
         },
       });
     }
@@ -280,17 +368,28 @@ export async function processBulkSync(
 
 /** An explicit operator retry removes this run's circuit breakers, never shipment backoff. */
 export async function retryBlockedCarriers(runId: string, actorId: string) {
+  const batch = await db.bulkSync.findUnique({ where: { id: ID } });
+  if (!batch || batch.runId !== runId)
+    throw new HttpError(409, "Não foi possível retestar. O lote mudou.");
+  const state = report(batch.errors);
+  for (const carrier of batch.blockedCarriers) {
+    const stats = carrierStats(state, carrier);
+    stats.probe = true;
+    stats.recent = [];
+  }
+  state.errors = {};
   const changed = await db.bulkSync.updateMany({
     where: {
       id: ID,
       runId,
-      status: { in: ["ACTIVE", "PAUSED", "DONE"] },
+      status: { in: ["ACTIVE", "PAUSED"] },
+      updatedAt: batch.updatedAt,
       blockedCarriers: { isEmpty: false },
       OR: [{ leaseUntil: null }, { leaseUntil: { lt: new Date() } }],
     },
     data: {
       blockedCarriers: [],
-      errors: {},
+      errors: state,
       status: "PAUSED",
       leaseToken: null,
       leaseUntil: null,
@@ -303,6 +402,27 @@ export async function retryBlockedCarriers(runId: string, actorId: string) {
     );
   await db.auditLog.create({
     data: { actorId, action: "BULK_SYNC_RETRY_CARRIERS", entityId: runId },
+  });
+  return bulkSummary(runId);
+}
+
+export async function finishBulkSync(runId: string, actorId: string) {
+  const changed = await db.bulkSync.updateMany({
+    where: {
+      id: ID,
+      runId,
+      status: { in: ["ACTIVE", "PAUSED"] },
+      OR: [{ leaseUntil: null }, { leaseUntil: { lt: new Date() } }],
+    },
+    data: { status: "DONE", leaseToken: null, leaseUntil: null },
+  });
+  if (!changed.count)
+    throw new HttpError(
+      409,
+      "O lote mudou ou ainda há consultas em andamento.",
+    );
+  await db.auditLog.create({
+    data: { actorId, action: "BULK_SYNC_FINISH", entityId: runId },
   });
   return bulkSummary(runId);
 }

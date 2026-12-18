@@ -4,7 +4,7 @@ Na lista Remessas, ADMIN e OPERATOR podem clicar em Atualizar pendentes em massa
 
 Ordem: **data de emissão da NF mais antiga primeiro**, com desempate pela data de cadastro e ID da remessa. A mesma prioridade é usada pelo worker agendado. O número da NF não é usado como data, pois pode repetir entre emitentes/séries.
 
-Elegibilidade: transportadora habilitada, status diferente de DELIVERED/RETURNED/CANCELLED e nextSyncAt vencido no início do lote. A seleção respeita os intervalos de retentativa já existentes. Registros com consulta ativa são aguardados, sem penalizar a remessa por concorrência. Novas pendências posteriores à data de corte ficam para uma próxima execução.
+Elegibilidade: nota fiscal vinculada, código de rastreio preenchido para Olist, transportadora habilitada, status diferente de DELIVERED/RETURNED/CANCELLED e nextSyncAt vencido no início do lote. A seleção respeita os intervalos de retentativa já existentes. Registros com consulta ativa são aguardados, sem penalizar a remessa por concorrência. Novas pendências posteriores à data de corte ficam para uma próxima execução.
 
 Cada requisição processa até três remessas, sequencialmente, com intervalo de um segundo entre consultas (e os intervalos adicionais do conector, como Icaro). Depois de 60 segundos a rodada não inicia outra consulta, reservando tempo para encerrar a chamada já iniciada e gravar o progresso antes do limite da rota. A fila continua na próxima requisição. O navegador envia o próximo lote após concluir o anterior. Mantenha a página aberta; Parar após este lote não aborta uma chamada externa em andamento. Fechar/navegar interrompe o encadeamento no navegador, e o progresso é persistido para retomar. Não é um worker de fundo nem substitui o cron diário.
 
@@ -20,6 +20,12 @@ API administrativa: GET/POST `/api/admin/shipments/sync-pending`, sem cache, ses
 
 Após corrigir credenciais, configuração ou contrato de resposta, use **Retestar transportadoras suspensas**. A ação é explícita, autorizada a ADMIN/OPERATOR, protegida por origem e limitada a três por minuto. Ela remove somente as suspensões deste lote e continua a mesma execução; preserva totais, sucessos, falhas já registradas, locks e `nextSyncAt` de cada remessa. Não antecipa retentativas nem reabre entregas concluídas.
 
-Se a integração voltar a falhar, a transportadora é suspensa novamente pelas regras existentes. Remessas de outras transportadoras continuam elegíveis. Não há retry infinito automático de uma API com problema. Lotes antigos marcados como encerrados, mas com pendências suspensas, também podem ser retestados sem apagar o histórico. A ação gera auditoria `BULK_SYNC_RETRY_CARRIERS`.
+Se a integração voltar a falhar, a transportadora é suspensa novamente pelas regras existentes. Remessas de outras transportadoras continuam elegíveis. Não há retry infinito automático de uma API com problema. O painel testa até três transportadoras suspensas, uma remessa por transportadora, e pausa ao fim da rodada. Se o primeiro teste falhar, a transportadora volta a ficar suspensa. A ação só vale para lotes abertos. A ação gera auditoria `BULK_SYNC_RETRY_CARRIERS`.
 
 A prioridade por emissão não corrige dados inválidos ou incompatibilidades de API. A Braspress documenta uma janela de consulta de 90 dias da emissão do conhecimento; ordenar NFs antigas não amplia esse limite. Não excluímos automaticamente uma remessa com base apenas na data da NF, porque ela não é necessariamente a data do conhecimento.
+
+## Limitar o impacto de falhas
+
+Use **Testar até 3 pendentes** para iniciar com uma rodada real. Os resultados são gravados. Se ainda houver fila, o painel pausa. É possível processar mais três ou retomar continuamente. **Encerrar lote** libera a seleção após confirmação, desde que não haja rodada em andamento. A operação registra `BULK_SYNC_FINISH` e preserva os prazos e históricos das remessas. Um novo lote reinicia o resumo e as suspensões.
+
+Além das suspensões imediatas por erros de integração, cinco erros consecutivos ou oito nas últimas dez consultas suspendem a transportadora cadastrada no lote. A contagem atravessa rodadas e pausas. Conflitos de execução não contam. Remessas cadastradas como Olist compartilham o contador mesmo quando a consulta utiliza os Correios. O detalhamento por código começa após a publicação desta versão. Lotes antigos mantêm os totais originais.

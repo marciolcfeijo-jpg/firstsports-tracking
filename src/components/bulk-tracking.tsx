@@ -9,6 +9,7 @@ export function BulkTracking() {
   const selection = useShipmentSelection();
   const [summary, setSummary] = useState<BulkSummary | null>(null);
   const [running, setRunning] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const stop = useRef(false),
@@ -25,7 +26,11 @@ export function BulkTracking() {
           cache: "no-store",
           signal: controller.signal,
         });
-        if (response.ok && mounted.current) setSummary(await response.json());
+        if (response.ok) {
+          const data = await response.json();
+          if (mounted.current && !working.current && !controller.signal.aborted)
+            setSummary(data);
+        }
       } catch {
         /* A failed status refresh never starts carrier calls. */
       }
@@ -45,12 +50,41 @@ export function BulkTracking() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (!response.headers.get("content-type")?.includes("application/json"))
+      throw new Error(
+        "Não foi possível ler o retorno do servidor. Confira o progresso antes de retomar.",
+      );
     const data = await response.json();
     if (!response.ok)
       throw new Error(data.error || "Não foi possível atualizar as remessas.");
     return data;
   }
-  async function update(retrySuspended = false, shipmentIds?: string[]) {
+  async function finish() {
+    if (
+      !summary ||
+      working.current ||
+      !window.confirm(
+        "Encerrar este lote? As remessas pendentes continuam disponíveis para outro lote. As atualizações salvas serão mantidas.",
+      )
+    )
+      return;
+    working.current = true;
+    setFinishing(true);
+    setError("");
+    try {
+      setSummary(await send({ action: "finish", runId: summary.runId }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao encerrar o lote.");
+    } finally {
+      working.current = false;
+      setFinishing(false);
+    }
+  }
+  async function update(
+    retrySuspended = false,
+    shipmentIds?: string[],
+    singleRound = false,
+  ) {
     if (working.current) return;
     working.current = true;
     stop.current = false;
@@ -59,16 +93,27 @@ export function BulkTracking() {
     setStopping(false);
     setError("");
     try {
-      let current = await send(
-        retrySuspended && summary
-          ? { action: "retry", runId: summary.runId }
-          : { action: "start", ...(shipmentIds ? { shipmentIds } : {}) },
-      );
+      let current =
+        summary && summary.status !== "DONE" && !retrySuspended && !shipmentIds
+          ? summary
+          : await send(
+              retrySuspended && summary
+                ? { action: "retry", runId: summary.runId }
+                : { action: "start", ...(shipmentIds ? { shipmentIds } : {}) },
+            );
       if (mounted.current) setSummary(current);
       while (!stop.current && current.status !== "DONE") {
-        current = await send({ action: "next", runId: current.runId });
+        current = await send({
+          action: "next",
+          runId: current.runId,
+          probesOnly: retrySuspended,
+        });
         if (mounted.current) setSummary(current);
         if (current.status === "PAUSED") break;
+        if (singleRound) {
+          stop.current = true;
+          break;
+        }
         if (current.status !== "DONE" && !stop.current)
           await new Promise((resolve) => setTimeout(resolve, 1000));
       }
@@ -95,70 +140,59 @@ export function BulkTracking() {
       }
     }
   }
+  const open = summary && summary.status !== "DONE";
+  const suspended = summary
+    ? Math.max(0, summary.remaining - summary.eligible)
+    : 0;
+  const stats = Object.entries(summary?.stats ?? {});
+  const detailed = stats.reduce((n, [, v]) => n + v.succeeded + v.failed, 0);
+  const checkLabel = running
+    ? "Atualizando remessas…"
+    : open
+      ? "Retomar atualização do lote"
+      : "Atualizar pendentes em massa";
   return (
     <section className="card !mb-6" aria-labelledby="bulk-tracking-title">
       <h3 id="bulk-tracking-title">Atualização de rastreamento em massa</h3>
-      <p className="small">
-        Atualize as remessas selecionadas nesta página ou todas as pendentes,
-        independentemente dos filtros abaixo. São consultadas apenas remessas
-        abertas com checagem vencida e transportadora habilitada. Os intervalos
-        de nova tentativa e os bloqueios de consultas em andamento são
-        respeitados, da emissão mais antiga para a mais recente.
+      <p className="small !mb-4">
+        A fila geral inclui remessas abertas com consulta vencida,
+        independentemente dos filtros. Para testar um grupo menor, selecione até
+        50 remessas nesta página.
       </p>
       <div className="actions">
-        {selection && (
-          <>
-            <button
-              className="button"
-              disabled={
-                !selection.selected.length ||
-                running ||
-                !!summary?.busy ||
-                !!(summary && summary.status !== "DONE")
-              }
-              onClick={() => update(false, [...selection.selected])}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              Atualizar selecionadas
-            </button>
-            <span className="small" role="status">
-              {selection.selected.length} remessa(s) selecionada(s) nesta página
-            </span>
-          </>
-        )}
         <button
           className="button"
           disabled={
             running ||
+            finishing ||
             !!summary?.busy ||
-            !!(
-              summary &&
-              summary.remaining > 0 &&
-              summary.eligible === 0 &&
-              Object.keys(summary.errors).length
-            )
+            !!(open && summary.remaining > 0 && !summary.eligible)
           }
           onClick={() => update()}
         >
           <RefreshCw size={16} aria-hidden="true" />
-          {running
-            ? "Atualizando remessas…"
-            : summary && summary.status !== "DONE"
-              ? "Retomar atualização do lote"
-              : "Atualizar pendentes em massa"}
+          {checkLabel}
         </button>
-        {!running &&
-          summary &&
-          summary.remaining > 0 &&
-          Object.keys(summary.errors).length > 0 && (
-            <button
-              className="button secondary"
-              disabled={summary.busy}
-              onClick={() => update(true)}
-            >
-              Retestar transportadoras suspensas
-            </button>
-          )}
+        {!running && (
+          <button
+            className="button secondary"
+            disabled={
+              finishing || !!summary?.busy || !!(open && !summary.eligible)
+            }
+            onClick={() => update(false, undefined, true)}
+          >
+            {open ? "Processar até 3 da fila" : "Testar até 3 pendentes"}
+          </button>
+        )}
+        {selection && !open && (
+          <button
+            className="button secondary"
+            disabled={!selection.selected.length || running || !!summary?.busy}
+            onClick={() => update(false, [...selection.selected])}
+          >
+            Atualizar selecionadas ({selection.selected.length})
+          </button>
+        )}
         {running && (
           <button
             className="button secondary"
@@ -168,98 +202,154 @@ export function BulkTracking() {
               setStopping(true);
             }}
           >
-            {stopping ? "Parando após este lote…" : "Parar após este lote"}
+            {stopping ? "Pausando…" : "Pausar após esta rodada"}
+          </button>
+        )}
+        {!running && open && (
+          <button
+            className="button secondary"
+            disabled={summary.busy || finishing}
+            onClick={finish}
+          >
+            {finishing ? "Encerrando…" : "Encerrar lote"}
           </button>
         )}
       </div>
-      {selection && (
-        <p className="small !mt-3 !mb-0">
-          A seleção vale apenas para esta página. Apenas remessas abertas com
-          checagem vencida e transportadora habilitada serão consultadas,
-          respeitando os mesmos limites da atualização de pendentes.
-          {summary && summary.status !== "DONE"
-            ? " Conclua o lote atual antes de iniciar outra seleção."
-            : ""}
+      {running && (
+        <p className="small !mt-3">
+          Mantenha a página aberta. Cada rodada consulta até três remessas e
+          salva os resultados.
         </p>
       )}
       {summary && (
         <div role="status" aria-live="polite" className="small spaced">
-          <p className="!mb-1">
-            Escopo:{" "}
-            {summary.selectedCount
-              ? `${summary.selectedCount} remessa(s) selecionada(s).`
-              : "Todas as pendentes."}{" "}
-            {summary.status === "DONE"
+          <p>
+            <strong>
+              {summary.selectedCount
+                ? `Seleção de ${summary.selectedCount} remessas`
+                : "Todas as pendentes"}
+            </strong>{" "}
+            ·{" "}
+            {!open
               ? "Atualização encerrada."
-              : summary.status === "PAUSED"
-                ? summary.eligible === 0 &&
-                  summary.remaining > 0 &&
-                  Object.keys(summary.errors).length > 0
-                  ? "Atualização pausada por falha de integração. Corrija a causa e use Retestar transportadoras suspensas."
-                  : "Atualização pausada; retome para continuar."
-                : "Lote em andamento."}{" "}
+              : running || summary.busy
+                ? "Em andamento"
+                : !summary.eligible && suspended
+                  ? "Pausado por falhas"
+                  : "Aguardando retomada"}
           </p>
-          <dl className="data-list">
-            <div>
-              <dt>Consultas realizadas</dt>
-              <dd>{summary.processed}</dd>
-            </div>
-            <div>
-              <dt>Atualizadas com sucesso</dt>
-              <dd>{summary.succeeded}</dd>
-            </div>
-            <div>
-              <dt>Consultas com erro</dt>
-              <dd>{summary.failed}</dd>
-            </div>
-            <div>
-              <dt>Ainda na fila deste lote</dt>
-              <dd>{summary.remaining}</dd>
-            </div>
-          </dl>
-          <p className="!mb-1">
-            Fila inicial: {summary.total}. A fila é reavaliada conforme outras
-            consultas terminam; falhas respeitam o prazo de nova tentativa.
-          </p>
-          {summary.status === "DONE" && summary.total === 0 && (
-            <p className="!mb-1">
-              Nenhuma remessa elegível para checagem neste lote.
-            </p>
+          {summary.total === 0 ? (
+            <p>Nenhuma remessa pendente de checagem neste lote.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {(
+                  [
+                    ["Atualizadas", summary.succeeded],
+                    ["Com erro", summary.failed],
+                    [
+                      open ? "Na fila" : "Pendentes sem suspensão",
+                      summary.eligible,
+                    ],
+                    [
+                      open ? "Suspensas" : "Pendentes que ficaram suspensas",
+                      suspended,
+                    ],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="rounded-xl bg-violet-50 p-3">
+                    <span>{label}</span>
+                    <strong
+                      className={`block text-xl ${label === "Com erro" && value ? "text-red-700" : ""}`}
+                    >
+                      {value.toLocaleString("pt-BR")}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+              <p className="!mt-3">
+                {summary.processed.toLocaleString("pt-BR")} consultas realizadas
+                · {summary.total.toLocaleString("pt-BR")} remessas na fila
+                inicial. Outras atualizações podem reduzir a fila.
+              </p>
+              {open && !running && !summary.busy && (
+                <p>
+                  {!summary.remaining
+                    ? "A fila está vazia. Encerre este lote para iniciar outro."
+                    : !summary.eligible
+                      ? "Todas as remessas restantes estão suspensas. Corrija as falhas ou encerre o lote para liberar uma nova seleção."
+                      : "Retome a fila disponível ou encerre o lote para iniciar uma nova seleção. Os prazos das próximas consultas serão mantidos."}
+                </p>
+              )}
+              {stats.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <caption className="text-left font-bold">
+                      Resultados por transportadora cadastrada
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>Transportadora</th>
+                        <th>Sucessos</th>
+                        <th>Erros</th>
+                        <th>Motivos</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stats.map(([carrier, v]) => (
+                        <tr key={carrier}>
+                          <th scope="row">{carrier}</th>
+                          <td>{v.succeeded}</td>
+                          <td>{v.failed}</td>
+                          <td>
+                            {Object.entries(v.reasons)
+                              .sort((a, b) => b[1] - a[1])
+                              .map(([code, n]) => `${code} (×${n})`)
+                              .join(" · ") || "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {summary.processed > detailed && (
+                <p>
+                  {summary.processed - detailed} consultas anteriores sem
+                  detalhamento por transportadora.
+                </p>
+              )}
+              {Object.entries(summary.errors).map(([carrier, code]) => (
+                <p key={carrier} className="notice">
+                  <strong>{carrier}</strong> ·{" "}
+                  {code === "INVALID_ALFA_RESPONSE"
+                    ? "A ALFA devolveu uma resposta incompatível. Verifique o diagnóstico de uma remessa antes de retestar."
+                    : code === "AUTH_FAILED"
+                      ? "Confira as credenciais."
+                      : code === "RATE_LIMITED"
+                        ? "Aguarde a renovação do limite de consultas."
+                        : "Confira o último erro antes de retestar."}{" "}
+                  ({code})
+                </p>
+              ))}
+            </>
           )}
-          {summary.remaining > 0 && (
-            <p className="!mb-1">
-              {summary.eligible === 0
-                ? "As consultas restantes foram suspensas por falha na transportadora; confira os motivos abaixo antes de iniciar outro lote."
-                : "Consultas em andamento em outra tela ou processo são respeitadas."}
-            </p>
-          )}
-          {Object.entries(summary.errors).map(([carrier, code]) => (
-            <p className="!mb-1" key={carrier}>
-              {carrier}:{" "}
-              {code === "AUTH_FAILED"
-                ? "falha de autenticação"
-                : code === "RATE_LIMITED"
-                  ? "limite de consultas atingido"
-                  : code.startsWith("INVALID_")
-                    ? "resposta da transportadora em formato incompatível"
-                    : "consultas suspensas após falha da integração"}{" "}
-              ({code}).
-            </p>
-          ))}
         </div>
       )}
-      {!running && summary && Object.keys(summary.errors).length > 0 && (
-        <p className="small !mt-3 !mb-0">
-          Após corrigir a configuração ou o conector, reteste as transportadoras
-          suspensas. Se o erro persistir, elas serão suspensas novamente; os
-          prazos das remessas não serão antecipados.
-        </p>
-      )}
-      {running && (
-        <p className="small !mt-3 !mb-0">
-          Mantenha esta página aberta. A parada aguarda o lote atual; os dados
-          já recebidos ficam salvos.
-        </p>
+      {!running && open && suspended > 0 && (
+        <div className="actions !mt-3">
+          <button
+            className="button secondary"
+            disabled={summary.busy || finishing}
+            onClick={() => update(true, undefined, true)}
+          >
+            Retestar transportadoras suspensas
+          </button>
+          <span className="small">
+            Até 3 transportadoras por rodada, uma remessa por transportadora. Se
+            a primeira consulta falhar, a transportadora volta a ficar suspensa.
+          </span>
+        </div>
       )}
       {error && (
         <p className="error" role="alert">
