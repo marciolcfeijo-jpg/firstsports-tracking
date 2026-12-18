@@ -131,7 +131,7 @@ export async function syncShipment(
   dueAt?: Date,
   requestId = randomUUID(),
   sellerId?: string,
-  source?: "scheduled",
+  source?: "scheduled" | "bulk",
 ): Promise<{
   ok: boolean;
   code?: string;
@@ -219,7 +219,7 @@ export async function syncShipment(
     const invoice = candidates[0];
     if (!invoice) throw new CarrierError("INVOICE_MISSING", false);
     phase = "carrier_request";
-    const result = await adapter.trackShipment({
+    const input = {
       trackingCode:
         postalCode ||
         (fromOlist ? shipment.olistTrackingCode : shipment.trackingCode) ||
@@ -233,7 +233,21 @@ export async function syncShipment(
       invoiceSeries: invoice.series,
       senderDocument: shipment.senderDocument,
       payerDocument: shipment.payerDocument || undefined,
-    });
+    };
+    // Keep both leases and persist only the final outcome of this shipment.
+    const result = await adapter
+      .trackShipment(input)
+      .catch(async (error: unknown) => {
+        if (
+          source !== "bulk" ||
+          shipment.carrier.code !== "ALFA" ||
+          !(error instanceof CarrierError) ||
+          error.code !== "INVALID_ALFA_RESPONSE"
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return adapter.trackShipment(input);
+      });
     phase = "save_tracking";
     await db.$transaction(async (tx) => {
       if (

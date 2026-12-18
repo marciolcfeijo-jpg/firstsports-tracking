@@ -30,7 +30,6 @@ const STOP_CARRIER = new Set([
   "UNKNOWN_CARRIER_ERROR",
   "UNSUPPORTED_RESPONSE_FORMAT",
   "INVALID_BRASPRESS_RESPONSE",
-  "INVALID_ALFA_RESPONSE",
   "INVALID_CORREIOS_RESPONSE",
   "INVALID_CORREIOS_TOKEN",
   "INVALID_ICARO_RESPONSE",
@@ -44,6 +43,7 @@ type CarrierStats = {
   recent: boolean[];
   reasons: Record<string, number>;
   probe: boolean;
+  lastInvalidAlfaId?: string;
 };
 type BatchReport = {
   errors: Record<string, string>;
@@ -74,6 +74,7 @@ function carrierStats(state: BatchReport, carrier: string): CarrierStats {
 function recordAttempt(
   state: BatchReport,
   carrier: string,
+  shipmentId: string,
   result: { ok: boolean; code?: string },
 ) {
   const stats = carrierStats(state, carrier);
@@ -94,7 +95,14 @@ function recordAttempt(
     stats.recent.length >= 5 && !stats.recent.slice(-5).some(Boolean);
   const frequent =
     stats.recent.length === 10 && stats.recent.filter(Boolean).length <= 2;
-  if (probe || STOP_CARRIER.has(code) || consecutive || frequent) {
+  const invalidAlfa = carrier === "ALFA" && code === "INVALID_ALFA_RESPONSE";
+  if (invalidAlfa) stats.lastInvalidAlfaId = shipmentId;
+  if (
+    (probe && !invalidAlfa) ||
+    STOP_CARRIER.has(code) ||
+    consecutive ||
+    frequent
+  ) {
     state.errors[carrier] = code;
     return true;
   }
@@ -315,14 +323,22 @@ export async function processBulkSync(
       seen.push(shipment.id);
       let result;
       try {
-        result = await run(shipment.id, undefined, undefined, batch.cutoff);
+        result = await run(
+          shipment.id,
+          undefined,
+          undefined,
+          batch.cutoff,
+          undefined,
+          undefined,
+          "bulk",
+        );
       } catch (error) {
         if (error instanceof HttpError && error.status === 409) continue;
         throw error;
       }
       if (result.skipped) continue;
       processed++;
-      if (recordAttempt(state, shipment.carrier.code, result))
+      if (recordAttempt(state, shipment.carrier.code, shipment.id, result))
         blocked.add(shipment.carrier.code);
       await db.bulkSync.updateMany({
         where: { id: ID, runId, leaseToken: token },
