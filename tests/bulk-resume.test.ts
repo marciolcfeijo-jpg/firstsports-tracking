@@ -400,23 +400,58 @@ it("continues ALFA after one invalid payload and links the failed shipment", asy
   );
 });
 
-it("allows an isolated ALFA format failure on a legacy probe but stops at five consecutive failures", async () => {
-  mock.batch.blockedCarriers = ["ALFA"];
-  mock.batch.errors = { ALFA: "INVALID_ALFA_RESPONSE" };
-  await retryBlockedCarriers(mock.batch.runId, "operator");
-  const run = vi.fn(async () => ({ ok: false, code: "INVALID_ALFA_RESPONSE" }));
-  const round = (probe = false) =>
-    processBulkSync(mock.batch.runId, "operator", run, async () => {}, probe);
+it("continues OLIST after an invalid response and identifies the affected shipment", async () => {
   mock.find
-    .mockResolvedValueOnce({ id: "1", carrier: { code: "ALFA" } })
+    .mockResolvedValueOnce({ id: "bad", carrier: { code: "OLIST" } })
+    .mockResolvedValueOnce({ id: "good", carrier: { code: "OLIST" } })
     .mockResolvedValue(null);
-  expect((await round(true))?.errors).toEqual({});
-  for (let i = 2; i <= 5; i++)
-    mock.find.mockResolvedValueOnce({
-      id: String(i),
-      carrier: { code: "ALFA" },
-    });
-  expect((await round())?.errors).toEqual({});
-  expect((await round())?.errors).toEqual({ ALFA: "INVALID_ALFA_RESPONSE" });
-  expect(mock.batch.blockedCarriers).toEqual(["ALFA"]);
+  const summary = await processBulkSync(
+    mock.batch.runId,
+    "operator",
+    async (id) =>
+      id === "bad"
+        ? { ok: false, code: "INVALID_OLIST_ENVIOS_RESPONSE" }
+        : { ok: true },
+    async () => {},
+  );
+  expect(summary).toMatchObject({
+    processed: 2,
+    succeeded: 1,
+    failed: 1,
+    errors: {},
+    stats: {
+      OLIST: {
+        lastInvalidOlistId: "bad",
+        reasons: { INVALID_OLIST_ENVIOS_RESPONSE: 1 },
+      },
+    },
+  });
+  expect(mock.batch.blockedCarriers).toEqual([]);
 });
+
+it.each([
+  ["ALFA", "INVALID_ALFA_RESPONSE"],
+  ["OLIST", "INVALID_OLIST_ENVIOS_RESPONSE"],
+])(
+  "allows one invalid %s response on a legacy probe but stops at five consecutive failures",
+  async (carrier, code) => {
+    mock.batch.blockedCarriers = [carrier];
+    mock.batch.errors = { [carrier]: code };
+    await retryBlockedCarriers(mock.batch.runId, "operator");
+    const run = vi.fn(async () => ({ ok: false, code }));
+    const round = (probe = false) =>
+      processBulkSync(mock.batch.runId, "operator", run, async () => {}, probe);
+    mock.find
+      .mockResolvedValueOnce({ id: "1", carrier: { code: carrier } })
+      .mockResolvedValue(null);
+    expect((await round(true))?.errors).toEqual({});
+    for (let i = 2; i <= 5; i++)
+      mock.find.mockResolvedValueOnce({
+        id: String(i),
+        carrier: { code: carrier },
+      });
+    expect((await round())?.errors).toEqual({});
+    expect((await round())?.errors).toEqual({ [carrier]: code });
+    expect(mock.batch.blockedCarriers).toEqual([carrier]);
+  },
+);

@@ -297,33 +297,37 @@ export function BulkTracking() {
                       </tr>
                     </thead>
                     <tbody>
-                      {stats.map(([carrier, v]) => (
-                        <tr key={carrier}>
-                          <th scope="row">{carrier}</th>
-                          <td>{v.succeeded}</td>
-                          <td>{v.failed}</td>
-                          <td>
-                            {Object.entries(v.reasons)
-                              .sort((a, b) => b[1] - a[1])
-                              .map(([code, n]) => `${code} (×${n})`)
-                              .join(" · ") || "—"}
-                            {v.lastInvalidAlfaId && (
-                              <div className="mt-1">
-                                <Link
-                                  className="underline"
-                                  prefetch={false}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  href={`/admin/remessas/${encodeURIComponent(v.lastInvalidAlfaId)}`}
-                                >
-                                  Ver última remessa com resposta incompatível
-                                  da ALFA
-                                </Link>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {stats.map(([carrier, v]) => {
+                        const invalidId =
+                          v.lastInvalidAlfaId ?? v.lastInvalidOlistId;
+                        return (
+                          <tr key={carrier}>
+                            <th scope="row">{carrier}</th>
+                            <td>{v.succeeded}</td>
+                            <td>{v.failed}</td>
+                            <td>
+                              {Object.entries(v.reasons)
+                                .sort((a, b) => b[1] - a[1])
+                                .map(([code, n]) => `${code} (×${n})`)
+                                .join(" · ") || "—"}
+                              {invalidId && (
+                                <div className="mt-1">
+                                  <Link
+                                    className="underline"
+                                    prefetch={false}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    href={`/admin/remessas/${encodeURIComponent(invalidId)}`}
+                                  >
+                                    Ver última remessa com resposta incompatível
+                                    da {carrier}
+                                  </Link>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -339,11 +343,13 @@ export function BulkTracking() {
                   <strong>{carrier}</strong> ·{" "}
                   {code === "INVALID_ALFA_RESPONSE"
                     ? "A ALFA devolveu uma resposta incompatível. Verifique o diagnóstico de uma remessa antes de retestar."
-                    : code === "AUTH_FAILED"
-                      ? "Confira as credenciais."
-                      : code === "RATE_LIMITED"
-                        ? "Aguarde a renovação do limite de consultas."
-                        : "Confira o último erro antes de retestar."}{" "}
+                    : code === "INVALID_OLIST_ENVIOS_RESPONSE"
+                      ? "A Olist foi suspensa após falhas repetidas. Confira a última remessa com resposta incompatível antes de retestar."
+                      : code === "AUTH_FAILED"
+                        ? "Confira as credenciais."
+                        : code === "RATE_LIMITED"
+                          ? "Aguarde a renovação do limite de consultas."
+                          : "Confira o último erro antes de retestar."}{" "}
                   ({code})
                 </p>
               ))}
@@ -362,7 +368,8 @@ export function BulkTracking() {
           </button>
           <span className="small">
             Até 3 transportadoras por rodada, uma remessa por transportadora.
-            Uma resposta incompatível isolada da ALFA não suspende a fila.
+            Uma resposta incompatível isolada da ALFA ou da Olist não suspende a
+            fila.
           </span>
         </div>
       )}
