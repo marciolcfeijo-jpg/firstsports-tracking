@@ -20,7 +20,7 @@ API administrativa: GET/POST `/api/admin/shipments/sync-pending`, sem cache, ses
 
 Após corrigir credenciais, configuração ou contrato de resposta, use **Retestar transportadoras suspensas**. A ação é explícita, autorizada a ADMIN/OPERATOR, protegida por origem e limitada a três por minuto. Ela remove somente as suspensões deste lote e continua a mesma execução; preserva totais, sucessos, falhas já registradas, locks e `nextSyncAt` de cada remessa. Não antecipa retentativas nem reabre entregas concluídas.
 
-Se a integração voltar a falhar, a transportadora é suspensa novamente pelas regras existentes. Remessas de outras transportadoras continuam elegíveis. Não há retry infinito automático de uma API com problema. O painel testa até três transportadoras suspensas, uma remessa por transportadora, e pausa ao fim da rodada. Se o primeiro teste falhar, a transportadora volta a ficar suspensa, exceto quando a ALFA retorna INVALID_ALFA_RESPONSE. A ação só vale para lotes abertos. A ação gera auditoria `BULK_SYNC_RETRY_CARRIERS`.
+Se a integração voltar a falhar, a transportadora é suspensa novamente pelas regras existentes. Remessas de outras transportadoras continuam elegíveis. Não há retry infinito automático de uma API com problema. O painel testa até três transportadoras suspensas, uma remessa por transportadora, e pausa ao fim da rodada. Se o primeiro teste falhar, a transportadora volta a ficar suspensa, exceto quando a ALFA retorna `INVALID_ALFA_RESPONSE` ou a Olist retorna `INVALID_OLIST_ENVIOS_RESPONSE`. A ação só vale para lotes abertos. A ação gera auditoria `BULK_SYNC_RETRY_CARRIERS`.
 
 A prioridade por emissão não corrige dados inválidos ou incompatibilidades de API. A Braspress documenta uma janela de consulta de 90 dias da emissão do conhecimento; ordenar NFs antigas não amplia esse limite. Não excluímos automaticamente uma remessa com base apenas na data da NF, porque ela não é necessariamente a data do conhecimento.
 
@@ -35,3 +35,9 @@ Além das suspensões imediatas por erros de integração, cinco erros consecuti
 No lote, se a validação do JSON retornar `INVALID_ALFA_RESPONSE`, o portal aguarda dois segundos e repete uma única vez a consulta da mesma nota com os bloqueios ainda ativos. O painel conta um resultado por remessa. Se a segunda resposta também for incompatível, a falha fica registrada na remessa, com um link na linha da ALFA para conferir o diagnóstico. A fila segue até atingir os limites de falhas repetidas. Falhas de autenticação e de limite de chamadas continuam suspendendo a transportadora imediatamente.
 
 Para um lote já suspenso pela regra anterior, use **Retestar transportadoras suspensas** e depois **Retomar atualização do lote**. O reteste respeita o prazo de cada remessa e pode consultar outra nota elegível. O link de diagnóstico aparece somente para novas falhas de formato.
+
+## Resposta inválida da Olist Envios
+
+Uma resposta incompatível ou com código de rastreio divergente registra uma falha na remessa. O painel mostra o link da última remessa afetada e a fila continua. A suspensão por falhas repetidas permanece ativa após cinco falhas consecutivas ou oito nas últimas dez consultas da transportadora.
+
+Para um lote já suspenso, use **Retestar transportadoras suspensas** e depois retome o lote.

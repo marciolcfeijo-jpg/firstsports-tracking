@@ -9,7 +9,6 @@ const STOP_CARRIER = new Set([
   "CORREIOS_DISABLED",
   "OLIST_ENVIOS_NOT_CONNECTED",
   "OLIST_ENVIOS_CONFIG_MISSING",
-  "INVALID_OLIST_ENVIOS_RESPONSE",
   "RATE_LIMITED",
   "CREDENTIALS_MISSING",
   "UNSUPPORTED_CARRIER",
@@ -44,6 +43,7 @@ type CarrierStats = {
   reasons: Record<string, number>;
   probe: boolean;
   lastInvalidAlfaId?: string;
+  lastInvalidOlistId?: string;
 };
 type BatchReport = {
   errors: Record<string, string>;
@@ -96,9 +96,12 @@ function recordAttempt(
   const frequent =
     stats.recent.length === 10 && stats.recent.filter(Boolean).length <= 2;
   const invalidAlfa = carrier === "ALFA" && code === "INVALID_ALFA_RESPONSE";
+  const invalidOlist =
+    carrier === "OLIST" && code === "INVALID_OLIST_ENVIOS_RESPONSE";
+  if (invalidOlist) stats.lastInvalidOlistId = shipmentId;
   if (invalidAlfa) stats.lastInvalidAlfaId = shipmentId;
   if (
-    (probe && !invalidAlfa) ||
+    (probe && !invalidAlfa && !invalidOlist) ||
     STOP_CARRIER.has(code) ||
     consecutive ||
     frequent
