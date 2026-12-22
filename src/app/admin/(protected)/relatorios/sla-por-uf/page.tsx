@@ -65,6 +65,7 @@ export default async function SlaByState({
     if (filters.end) query.set("ate", filters.end);
     if (filters.customer) query.set("cliente", filters.customer);
     if (filters.sellerId) query.set("vendedor", filters.sellerId);
+    for (const id of filters.carrierIds) query.append("transportadora", id);
     if (filters.allOrders) query.set("entrega", "todos");
     if (state) query.set("uf", state);
     if (nextPage > 1) query.set("pagina", String(nextPage));
@@ -76,7 +77,11 @@ export default async function SlaByState({
   }
   const invalidRange =
     !!filters.start && !!filters.end && filters.start > filters.end;
-  const [sellers, report] = await Promise.all([
+  const [carriers, sellers, report] = await Promise.all([
+    db.carrier.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
     db.adminUser.findMany({
       where: { role: "SALES" },
       select: { id: true, email: true, active: true },
@@ -106,7 +111,7 @@ export default async function SlaByState({
         </div>
         <Link href="/admin/relatorios">Voltar aos relatórios</Link>
       </div>
-      <form className="card mb-4 orders-filters">
+      <form key={JSON.stringify(filters)} className="card mb-4 orders-filters">
         <label className="field">
           Inclusão no ZenLOG de
           <input type="date" name="de" defaultValue={filters.start} />
@@ -149,6 +154,25 @@ export default async function SlaByState({
         {selectedState && (
           <input type="hidden" name="uf" value={selectedState} />
         )}
+        <fieldset className="sla-carriers">
+          <legend>Transportadoras</legend>
+          <p className="small">
+            Selecione uma ou mais. Sem seleção, o relatório inclui todas.
+          </p>
+          <div>
+            {carriers.map(({ id, name }) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  name="transportadora"
+                  value={id}
+                  defaultChecked={filters.carrierIds.includes(id)}
+                />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <button className="button" type="submit">
           Filtrar
         </button>

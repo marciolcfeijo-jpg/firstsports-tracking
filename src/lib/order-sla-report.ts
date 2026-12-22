@@ -1,7 +1,7 @@
 import type { Prisma, ShipmentStatus } from "@prisma/client";
 import { z } from "zod";
 import { db } from "./db";
-import { salesOrdersWhere } from "./sales-portfolio";
+import { salesOrdersWhere, salesShipmentsWhere } from "./sales-portfolio";
 import { issueDateSchema, shipmentSchema } from "./validation";
 import {
   zenlogDate,
@@ -43,6 +43,14 @@ export function slaFilters(
   const start = issueDateSchema.safeParse(text(input.de)).data ?? "";
   const end = issueDateSchema.safeParse(text(input.ate)).data ?? "";
   return {
+    carrierIds: [
+      ...new Set(
+        [input.transportadora]
+          .flat()
+          .map((value) => text(value))
+          .filter(Boolean),
+      ),
+    ],
     start,
     end,
     customer: text(input.cliente),
@@ -126,7 +134,22 @@ export async function orderSlaReport(
     : 0;
   let after: string | undefined;
   const where: Prisma.OrderWhereInput = {
-    ...(filters.sellerId ? salesOrdersWhere(filters.sellerId) : {}),
+    ...(filters.carrierIds.length
+      ? {
+          shipments: {
+            some: {
+              carrierId: { in: filters.carrierIds },
+              status: { not: "CANCELLED" },
+              invoices: { some: {} },
+              ...(filters.sellerId
+                ? salesShipmentsWhere(filters.sellerId)
+                : {}),
+            },
+          },
+        }
+      : filters.sellerId
+        ? salesOrdersWhere(filters.sellerId)
+        : {}),
     ...(filters.customer
       ? {
           customer: {
@@ -155,6 +178,7 @@ export async function orderSlaReport(
           select: {
             id: true,
             sellerId: true,
+            carrierId: true,
             carrier: { select: { name: true } },
             invoices: {
               select: { number: true, series: true },
@@ -226,6 +250,8 @@ export async function orderSlaReport(
       const shipments = order.shipments.filter(
         (shipment) =>
           shipment.invoices.length &&
+          (!filters.carrierIds.length ||
+            filters.carrierIds.includes(shipment.carrierId)) &&
           (!filters.sellerId ||
             (shipment.sellerId ?? orderSeller) === filters.sellerId),
       );
