@@ -6,6 +6,7 @@ try {
     ["ALFA", "Alfa Transportes"],
     ["CORREIOS", "Correios"],
     ["ICARO", "Icaro"],
+    ["TM", "TM - E.M. Transporte e Logística Ltda"],
   ])
     await db.carrier.upsert({
       where: { code },
