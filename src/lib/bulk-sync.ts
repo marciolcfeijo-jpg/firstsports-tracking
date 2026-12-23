@@ -132,7 +132,22 @@ function pendingWhere(
 ): Prisma.ShipmentWhereInput {
   return {
     ...(shipmentIds.length ? { id: { in: shipmentIds } } : {}),
-    status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] },
+    ...(shipmentIds.length
+      ? {
+          AND: [
+            {
+              OR: [
+                { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } },
+                {
+                  carrier: { code: "OLIST" },
+                  status: "DELIVERED",
+                  deliveredAt: null,
+                },
+              ],
+            },
+          ],
+        }
+      : { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } }),
     invoices: { some: {} },
     OR: [
       { carrier: { code: { not: "OLIST" } } },

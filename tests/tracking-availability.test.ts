@@ -41,3 +41,27 @@ it("combines tracking availability with operational status and existing filters"
     {},
   );
 });
+it("exige ausência de logs, sucesso e erro para identificar remessas sem tentativa", () => {
+  const never = {
+    syncLogs: { none: {} },
+    lastSyncError: null,
+    lastSyncedAt: null,
+  };
+  expect(shipmentWhere(new URLSearchParams({ tracking: "never" }))).toEqual(
+    never,
+  );
+  expect(
+    shipmentWhere(
+      new URLSearchParams({
+        tracking: "never_missing_delivery",
+        status: "DELIVERED",
+        carrier: "OLIST",
+      }),
+    ),
+  ).toEqual({
+    ...never,
+    status: "DELIVERED",
+    carrier: { code: "OLIST" },
+    deliveredAt: null,
+  });
+});
