@@ -467,3 +467,23 @@ it.each([
     expect(mock.batch.blockedCarriers).toEqual([carrier]);
   },
 );
+
+it("mantém o lote de diagnóstico restrito às entregas Olist sem data em todas as páginas", async () => {
+  mock.batch.status = "DONE";
+  const ids = Array.from({ length: 687 }, (_, i) => "pedido-" + i).sort();
+  const result = await startBulkSync("operator", ids, true);
+  expect(result?.diagnostic).toBe(true);
+  for (const [query] of mock.count.mock.calls) {
+    expect(query.where).toMatchObject({
+      id: { in: ids },
+      carrier: { enabled: true, code: { equals: "OLIST" } },
+      status: "DELIVERED",
+      deliveredAt: null,
+      invoices: { some: {} },
+      nextSyncAt: { lte: expect.any(Date) },
+    });
+  }
+  await expect(startBulkSync("operator", [], true)).rejects.toThrow(
+    "Selecione",
+  );
+});

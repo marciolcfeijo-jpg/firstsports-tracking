@@ -104,3 +104,16 @@ it("ends only the requested run after verifying permission and origin", async ()
   expect(mock.auth).toHaveBeenCalledWith(["ADMIN", "OPERATOR"]);
   expect(mock.finish).toHaveBeenCalledWith(runId, "operator");
 });
+
+it("aceita mais de uma página somente com seleção explícita do diagnóstico", async () => {
+  const shipmentIds = Array.from({ length: 687 }, (_, i) => String(i));
+  expect((await POST(request({ action: "diagnostic" }))).status).toBe(400);
+  expect(
+    (await POST(request({ action: "diagnostic", shipmentIds: [] }))).status,
+  ).toBe(400);
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(
+    (await POST(request({ action: "diagnostic", shipmentIds }))).status,
+  ).toBe(200);
+  expect(mock.start).toHaveBeenCalledWith("operator", shipmentIds, true);
+});

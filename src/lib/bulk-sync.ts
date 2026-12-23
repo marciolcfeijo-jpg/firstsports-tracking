@@ -46,6 +46,7 @@ type CarrierStats = {
   lastInvalidOlistId?: string;
 };
 type BatchReport = {
+  diagnostic?: boolean;
   errors: Record<string, string>;
   stats: Record<string, CarrierStats>;
 };
@@ -112,6 +113,7 @@ function recordAttempt(
   return false;
 }
 export type BulkSummary = {
+  diagnostic?: boolean;
   stats: BatchReport["stats"];
   selectedCount: number;
   runId: string;
@@ -129,25 +131,33 @@ function pendingWhere(
   cutoff: Date,
   blocked: string[] = [],
   shipmentIds: string[] = [],
+  diagnostic = false,
 ): Prisma.ShipmentWhereInput {
   return {
     ...(shipmentIds.length ? { id: { in: shipmentIds } } : {}),
-    ...(shipmentIds.length
+    ...(diagnostic
       ? {
-          AND: [
-            {
-              OR: [
-                { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } },
-                {
-                  carrier: { code: "OLIST" },
-                  status: "DELIVERED",
-                  deliveredAt: null,
-                },
-              ],
-            },
-          ],
+          status: "DELIVERED",
+          deliveredAt: null,
+          olistTrackingCode: { not: null },
+          NOT: { olistTrackingCode: "" },
         }
-      : { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } }),
+      : shipmentIds.length
+        ? {
+            AND: [
+              {
+                OR: [
+                  { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } },
+                  {
+                    carrier: { code: "OLIST" },
+                    status: "DELIVERED",
+                    deliveredAt: null,
+                  },
+                ],
+              },
+            ],
+          }
+        : { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } }),
     invoices: { some: {} },
     OR: [
       { carrier: { code: { not: "OLIST" } } },
@@ -158,7 +168,10 @@ function pendingWhere(
       },
     ],
     nextSyncAt: { lte: cutoff },
-    carrier: { enabled: true, code: { notIn: blocked } },
+    carrier: {
+      enabled: true,
+      code: { notIn: blocked, ...(diagnostic ? { equals: "OLIST" } : {}) },
+    },
   };
 }
 export async function bulkSummary(
@@ -173,13 +186,19 @@ export async function bulkSummary(
     );
   const [remaining, eligible] = await Promise.all([
     db.shipment.count({
-      where: pendingWhere(batch.cutoff, [], batch.shipmentIds),
+      where: pendingWhere(
+        batch.cutoff,
+        [],
+        batch.shipmentIds,
+        report(batch.errors).diagnostic,
+      ),
     }),
     db.shipment.count({
       where: pendingWhere(
         batch.cutoff,
         batch.blockedCarriers,
         batch.shipmentIds,
+        report(batch.errors).diagnostic,
       ),
     }),
   ]);
@@ -197,11 +216,21 @@ export async function bulkSummary(
     ...report(batch.errors),
   };
 }
-export async function startBulkSync(actorId: string, selection?: string[]) {
+export async function startBulkSync(
+  actorId: string,
+  selection?: string[],
+  diagnostic = false,
+) {
   const shipmentIds = selection ? [...new Set(selection)].sort() : [];
-  if (selection && (!shipmentIds.length || selection.length > 50))
+  if (diagnostic && (!shipmentIds.length || shipmentIds.length > 5000))
+    throw new HttpError(400, "Selecione de 1 a 5.000 entregas para atualizar.");
+  if (
+    !diagnostic &&
+    selection &&
+    (!shipmentIds.length || selection.length > 50)
+  )
     throw new HttpError(400, "Selecione entre 1 e 50 remessas da página.");
-  await db.$transaction(async (tx) => {
+  const expectedRunId = await db.$transaction(async (tx) => {
     const now = new Date();
     const current = await tx.bulkSync.upsert({
       where: { id: ID },
@@ -211,17 +240,18 @@ export async function startBulkSync(actorId: string, selection?: string[]) {
     if (["ACTIVE", "PAUSED"].includes(current.status)) {
       if (
         selection &&
-        JSON.stringify([...(current.shipmentIds ?? [])].sort()) !==
-          JSON.stringify(shipmentIds)
+        (diagnostic !== !!report(current.errors).diagnostic ||
+          JSON.stringify([...(current.shipmentIds ?? [])].sort()) !==
+            JSON.stringify(shipmentIds))
       )
         throw new HttpError(
           409,
           "Conclua o lote atual antes de atualizar outra seleção.",
         );
-      return;
+      return current.runId;
     }
     const total = await tx.shipment.count({
-      where: pendingWhere(now, [], shipmentIds),
+      where: pendingWhere(now, [], shipmentIds, diagnostic),
     });
     const runId = randomUUID();
     const claim = await tx.bulkSync.updateMany({
@@ -236,7 +266,7 @@ export async function startBulkSync(actorId: string, selection?: string[]) {
         succeeded: 0,
         failed: 0,
         blockedCarriers: [],
-        errors: {},
+        errors: diagnostic ? { diagnostic: true, errors: {}, stats: {} } : {},
         leaseUntil: null,
         leaseToken: null,
       },
@@ -249,8 +279,9 @@ export async function startBulkSync(actorId: string, selection?: string[]) {
     await tx.auditLog.create({
       data: { actorId, action: "BULK_SYNC_START", entityId: runId },
     });
+    return runId;
   });
-  return bulkSummary();
+  return bulkSummary(expectedRunId);
 }
 export async function pauseBulkSync(runId: string, actorId: string) {
   const paused = await db.bulkSync.updateMany({
@@ -309,7 +340,12 @@ export async function processBulkSync(
       const shipment = await db.shipment.findFirst({
         where: {
           AND: [
-            pendingWhere(batch.cutoff, [...blocked], batch.shipmentIds),
+            pendingWhere(
+              batch.cutoff,
+              [...blocked],
+              batch.shipmentIds,
+              report(batch.errors).diagnostic,
+            ),
             ...(probesOnly
               ? [
                   {
@@ -371,10 +407,20 @@ export async function processBulkSync(
     }
     const [remaining, eligible] = await Promise.all([
       db.shipment.count({
-        where: pendingWhere(batch.cutoff, [], batch.shipmentIds),
+        where: pendingWhere(
+          batch.cutoff,
+          [],
+          batch.shipmentIds,
+          report(batch.errors).diagnostic,
+        ),
       }),
       db.shipment.count({
-        where: pendingWhere(batch.cutoff, [...blocked], batch.shipmentIds),
+        where: pendingWhere(
+          batch.cutoff,
+          [...blocked],
+          batch.shipmentIds,
+          report(batch.errors).diagnostic,
+        ),
       }),
     ]);
     await db.bulkSync.updateMany({
