@@ -1,3 +1,5 @@
+import { CarrierPerformance } from "@/components/carrier-performance";
+import { carrierPerformance } from "@/lib/carrier-performance";
 import { TrackingAvailability } from "@/components/tracking-availability";
 import { DeliverySummary } from "@/components/delivery-summary";
 import { deliveryMetrics } from "@/lib/delivery-metrics";
@@ -43,6 +45,7 @@ export default async function Dashboard({
         filters={p}
         uniqueOrders={new Set(base.map(({ orderId }) => orderId)).size}
       />
+      <CarrierPerformance groups={carrierPerformance(base)} />
       <div className="page-heading spaced">
         <h2>Últimas atualizações</h2>
         <Link

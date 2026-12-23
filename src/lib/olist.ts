@@ -258,6 +258,9 @@ export function olistShipmentData(order: z.infer<typeof detailSchema>) {
   return {
     accessKey,
     olistOrderId: String(order.id),
+    olistCarrierName:
+      order.transportador?.nome?.trim().replace(/\s+/g, " ").slice(0, 160) ||
+      undefined,
     ...(method ? { olistEnvios: /\bolist\s+envios\b/i.test(method) } : {}),
     olistSalesChannel:
       order.ecommerce?.canalVenda?.trim().slice(0, 120) ||
