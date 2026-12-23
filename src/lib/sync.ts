@@ -1,3 +1,4 @@
+import { TrackenAdapter } from "../../integrations/carriers/tracken";
 import { olistPostalCode } from "./olist-postal";
 import { OlistEnviosAdapter } from "../../integrations/carriers/olist-envios";
 import { olistAccessToken } from "./olist-connection";
@@ -198,13 +199,15 @@ export async function syncShipment(
     });
     if (!carrierClaim.count) throw new CarrierError("CARRIER_BUSY", true);
     lockedCarrier = carrierId;
-    const adapter =
+    const adapter: CarrierTrackingAdapter =
       adapterOverride ||
       (postalCode
         ? adapters.CORREIOS
         : fromOlist
           ? olistEnviosAdapter
-          : adapters[shipment.carrier.code]);
+          : shipment.carrier.code === "TM"
+            ? new TrackenAdapter(shipment.carrier.cnpj)
+            : adapters[shipment.carrier.code]);
     if (!adapter) throw new CarrierError("UNSUPPORTED_CARRIER", false);
     phase = "configuration";
     const config = adapter.validateConfiguration();

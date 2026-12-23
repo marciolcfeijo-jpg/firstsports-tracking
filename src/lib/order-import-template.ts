@@ -17,7 +17,7 @@ export async function orderImportTemplate() {
   guide.getColumn(1).width = 110;
   guide.addRows([
     [
-      "Transportadoras: use o código cadastrado (por exemplo BRASPRESS, ALFA, CORREIOS ou ICARO).",
+      "Transportadoras: use o código cadastrado (por exemplo BRASPRESS, ALFA, CORREIOS, ICARO ou TM).",
     ],
     [
       "Campos básicos: numero_pedido, nome_cliente, cpf_cnpj_destinatario, cidade_destino e uf_destino.",
