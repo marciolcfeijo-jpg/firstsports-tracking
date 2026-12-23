@@ -88,3 +88,23 @@ it("opens each delivery timing group in the seller portfolio and preserves the s
     );
   expect(html).not.toContain("page=2");
 });
+it("abre o diagnóstico com a transportadora selecionada", () => {
+  const metrics = deliveryMetrics([
+    {
+      status: "DELIVERED",
+      carrierId: "olist",
+      estimatedDelivery: null,
+      deliveredAt: null,
+    },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(DeliverySummary, {
+      metrics,
+      filters: { carrier: "olist" },
+      missingPath: "/admin/sem-comparacao",
+    }),
+  );
+  expect(html).toContain(
+    "/admin/sem-comparacao?carrier=olist&amp;timing=unclassified",
+  );
+});
