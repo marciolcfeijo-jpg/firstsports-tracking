@@ -49,11 +49,22 @@ Se houver Build Command ou Install Command substituído manualmente nas configur
 
 ## Agendamento automático na Vercel
 
-`vercel.json` agenda GET `/api/internal/sync` diariamente às 09:00 UTC (06:00 em Brasília). A Vercel Hobby pode iniciar a execução em qualquer momento da hora agendada. O cron roda apenas em Production e exige `CRON_SECRET` com pelo menos 32 caracteres, cadastrado como Secret na Vercel antes de um novo deploy. A Vercel envia esse valor no cabeçalho Authorization Bearer; sem ele a rota recusa a execução. Não usar DOCUMENT_HMAC_KEY como segredo do cron.
+A Vercel chama GET `/api/internal/sync/{transportadora}` diariamente. Configure CRON_SECRET com pelo menos 32 caracteres em produção. A Vercel envia o segredo via Bearer. Horários de Brasília previstos em vercel.json
 
-A execução diária processa até 100 remessas elegíveis, em lotes de 10, preservando os limites e o backoff existentes. Considera somente transportadoras habilitadas e remessas com NF vinculada ainda abertas; entregues, devolvidas e canceladas não são consultadas automaticamente. A consulta pública também pode atualizar uma remessa elegível, e a atualização manual permanece disponível. Cron não significa atualização instantânea do navegador.
+| Início da janela | Fila |
+| --- | --- |
+| 06h | ALFA |
+| 07h | BRASPRESS |
+| 08h | ICARO |
+| 09h | TM (quando habilitada) |
+| 10h | CORREIOS |
+| 11h | OLIST |
 
-Verificação após deploy: Settings → Cron Jobs, confirmar o job ativo e consultar os logs da execução. A configuração no código não comprova que o job rodou. Para frequências inferiores a um dia, confirmar um plano Vercel que suporte a frequência e ajustar o cron, ou configurar um scheduler externo autenticado via POST conforme descrito acima. As remessas elegíveis que ficarem fora do limite permanecem na fila, que prioriza as consultas vencidas há mais tempo.
+No Hobby, o início pode variar dentro da hora. Cada fila tenta até 100 remessas com NF, habilitadas e com consulta vencida, por ordem de vencimento. Após quatro minutos não inicia novas consultas. A reserva diária por fila em RateLimit impede duplicidade mesmo se houver interrupção. Nesse caso, as pendências ficam para o próximo dia ou atualização manual. Consultas públicas e manuais são independentes.
+
+Pedidos Olist com código postal reconhecido e sem etiqueta explícita Olist Envios entram na fila Correios. Entregues da Olist sem data confirmada continuam elegíveis. As demais entregas concluídas, devoluções finalizadas e cancelamentos saem da fila.
+
+Após o deploy, confira as seis rotas em Settings → Cron Jobs e os totais por transportadora em Scheduled tracking sync nos logs da Vercel.
 
 ## Supabase: limite de conexões em funções serverless
 

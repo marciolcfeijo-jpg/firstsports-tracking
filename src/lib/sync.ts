@@ -341,28 +341,60 @@ export const scheduledTrackingBatches = 10;
 
 export async function syncDue(
   run: typeof syncShipment = syncShipment,
-  { maxBatches = 1 } = {},
+  { maxBatches = 1, carrier }: { maxBatches?: number; carrier?: string } = {},
 ) {
   const cutoff = new Date();
   const deadline = Date.now() + 240_000;
   const attempted: string[] = [];
   const results = [];
-  for (let batch = 0; batch < maxBatches && Date.now() < deadline; batch++) {
+  const splitPostal = carrier === "CORREIOS" || carrier === "OLIST";
+  const codes =
+    carrier === "CORREIOS"
+      ? ["CORREIOS", "OLIST"]
+      : carrier
+        ? [carrier]
+        : undefined;
+  const enabled =
+    !carrier ||
+    (
+      await db.carrier.findUnique({
+        where: { code: carrier },
+        select: { enabled: true },
+      })
+    )?.enabled;
+  const limit = maxBatches * 10;
+  const take = splitPostal ? 200 : 10;
+  let after: Prisma.ShipmentWhereInput = {};
+  while (enabled && attempted.length < limit && Date.now() < deadline) {
     const due = await db.shipment.findMany({
       where: {
-        AND: [dueTrackingFilter],
+        AND: [dueTrackingFilter, after],
         nextSyncAt: { lte: cutoff },
-        carrier: { enabled: true },
+        carrier: { enabled: true, ...(codes ? { code: { in: codes } } : {}) },
         invoices: { some: {} },
         OR: [{ leaseUntil: null }, { leaseUntil: { lt: cutoff } }],
         id: { notIn: attempted },
       },
-      select: { id: true },
-      take: 10,
+      select: {
+        id: true,
+        nextSyncAt: true,
+        issuedAt: true,
+        carrier: { select: { code: true } },
+        olistTrackingCode: true,
+        olistEnvios: true,
+      },
+      take,
       orderBy: [{ nextSyncAt: "asc" }, { issuedAt: "asc" }, { id: "asc" }],
     });
-    if (!due.length) break;
     for (const shipment of due) {
+      if (attempted.length >= limit) break;
+
+      if (
+        splitPostal &&
+        (olistPostalCode(shipment) ? "CORREIOS" : shipment.carrier.code) !==
+          carrier
+      )
+        continue;
       if (Date.now() >= deadline) break;
       attempted.push(shipment.id);
       try {
@@ -381,7 +413,16 @@ export async function syncDue(
         results.push({ ok: false, code: "BUSY" });
       }
     }
-    if (due.length < 10) break;
+    if (due.length < take) break;
+    // The last shipment can be rescheduled during processing. Keep its original sort keys.
+    const { nextSyncAt, issuedAt, id } = due[due.length - 1];
+    after = {
+      OR: [
+        { nextSyncAt: { gt: nextSyncAt } },
+        { nextSyncAt, issuedAt: { gt: issuedAt } },
+        { nextSyncAt, issuedAt, id: { gt: id } },
+      ],
+    };
   }
   // Expired pre-validation data contains PII; purge on the scheduled worker.
   await db.importRow.updateMany({

@@ -16,8 +16,28 @@
       "schedule": "0 8 * * *"
     },
     {
-      "path": "/api/internal/sync",
+      "path": "/api/internal/sync/ALFA",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/internal/sync/BRASPRESS",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/internal/sync/ICARO",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/internal/sync/TM",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/internal/sync/CORREIOS",
+      "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/internal/sync/OLIST",
+      "schedule": "0 14 * * *"
     }
   ]
 }
