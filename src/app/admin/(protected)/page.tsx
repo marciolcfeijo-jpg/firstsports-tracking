@@ -38,6 +38,7 @@ export default async function Dashboard({
         Os indicadores abaixo respeitam os filtros selecionados.
       </p>
       <DeliverySummary
+        missingPath="/admin/sem-comparacao"
         metrics={metrics}
         filters={p}
         uniqueOrders={new Set(base.map(({ orderId }) => orderId)).size}

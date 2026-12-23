@@ -20,12 +20,14 @@ export function DeliverySummary({
   filters = {},
   listPath = "/admin/remessas",
   timingPath,
+  missingPath = timingPath,
   uniqueOrders,
 }: {
   metrics: DeliveryMetrics;
   filters?: Record<string, string>;
   listPath?: string;
   timingPath?: string;
+  missingPath?: string;
   uniqueOrders?: number;
 }) {
   function listHref(attention: keyof typeof deliveryAttentionLabels) {
@@ -34,11 +36,14 @@ export function DeliverySummary({
     query.set("attention", attention);
     return listPath + "?" + query;
   }
-  function timingHref(timing: keyof typeof deliveryTimingLabels) {
+  function timingHref(
+    timing: keyof typeof deliveryTimingLabels,
+    path = timingPath,
+  ) {
     const query = new URLSearchParams(filters);
     query.delete("page");
     query.set("timing", timing);
-    return timingPath + "?" + query;
+    return path + "?" + query;
   }
   const distribution = [
     {
@@ -198,12 +203,12 @@ export function DeliverySummary({
               <strong>{number(m.unclassified)} sem comparação de prazo.</strong>{" "}
               Falta a previsão ou a data confirmada de entrega; essas remessas
               não entram no percentual.
-              {timingPath && m.unclassified > 0 && (
+              {missingPath && m.unclassified > 0 && (
                 <>
                   {" "}
                   <Link
                     className="shipment-order-link inline"
-                    href={timingHref("unclassified")}
+                    href={timingHref("unclassified", missingPath)}
                   >
                     Ver remessas sem comparação →
                   </Link>
