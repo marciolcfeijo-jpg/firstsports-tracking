@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-vi.mock("../src/lib/db", () => ({ db: {} }));
+const claim = vi.hoisted(() => vi.fn().mockResolvedValue({ count: 1 }));
+vi.mock("../src/lib/db", () => ({ db: { rateLimit: { createMany: claim } } }));
 vi.mock("@prisma/client", () => ({
   Prisma: { PrismaClientKnownRequestError: class extends Error {} },
 }));
@@ -12,7 +13,11 @@ vi.mock("../src/lib/olist-connection", () => ({
 }));
 import { olistAccessToken } from "../src/lib/olist-connection";
 import { syncDue } from "../src/lib/sync";
-import { GET, POST } from "../src/app/api/internal/sync/route";
+import { GET as scheduled } from "../src/app/api/internal/sync/[carrier]/route";
+import config from "../vercel.json";
+const GET = (r: Request, carrier = "OLIST") =>
+  scheduled(r, { params: Promise.resolve({ carrier }) });
+import { POST } from "../src/app/api/internal/sync/route";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -45,3 +50,45 @@ it.each([GET, POST])(
     else expect(olistAccessToken).not.toHaveBeenCalled();
   },
 );
+
+it("separa as filas por hora, com Olist por último", async () => {
+  const jobs = config.crons.filter((c) =>
+    c.path.startsWith("/api/internal/sync"),
+  );
+  expect(jobs.map((j) => j.path.split("/").pop())).toEqual([
+    "ALFA",
+    "BRASPRESS",
+    "ICARO",
+    "TM",
+    "CORREIOS",
+    "OLIST",
+  ]);
+  const secret = "x".repeat(32);
+  vi.stubEnv("CRON_SECRET", secret);
+  for (const [index, job] of jobs.entries()) {
+    expect(job.schedule).toBe("0 " + (9 + index) + " * * *");
+    const carrier = job.path.split("/").pop()!;
+    const r = new Request("https://example.test" + job.path, {
+      headers: { authorization: "Bearer " + secret },
+    });
+    expect((await GET(r, carrier)).status).toBe(200);
+    expect(syncDue).toHaveBeenLastCalledWith(undefined, {
+      carrier,
+      maxBatches: 10,
+    });
+  }
+  expect(olistAccessToken).toHaveBeenCalledOnce();
+});
+it("ignora duplicidade diária e rejeita fila desconhecida", async () => {
+  const secret = "x".repeat(32);
+  vi.stubEnv("CRON_SECRET", secret);
+  const r = new Request("https://example.test", {
+    headers: { authorization: "Bearer " + secret },
+  });
+  expect((await GET(r, "OUTRA")).status).toBe(400);
+  claim.mockResolvedValueOnce({ count: 0 });
+  expect(await (await GET(r, "ALFA")).json()).toMatchObject({
+    duplicate: true,
+  });
+  expect(syncDue).not.toHaveBeenCalled();
+});
