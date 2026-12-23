@@ -1,9 +1,11 @@
-import { deliveryMetrics } from "./delivery-metrics";
+import { deliveryMetrics, localDay } from "./delivery-metrics";
 import { olistPostalCode } from "./olist-postal";
 
 type Shipment = Parameters<typeof deliveryMetrics>[0][number] &
   Parameters<typeof olistPostalCode>[0] & {
     carrier: { code: string; name: string };
+    order?: { issuedAt: Date | null };
+    olistOrderDate?: Date | null;
     olistCarrierName: string | null;
   };
 
@@ -32,6 +34,26 @@ function identify(s: Shipment) {
   if (raw && key !== "OLIST") return { name: raw };
   if (olistPostalCode(s)) return { name: "Correios" };
   return { name: "Olist · transportadora não identificada" };
+}
+
+function metricsFor(items: Shipment[], now: Date) {
+  let total = 0,
+    leadCount = 0;
+  for (const s of items) {
+    if (s.status !== "DELIVERED") continue;
+    const start = (s.olistOrderDate ?? s.order?.issuedAt)
+      ?.toISOString()
+      .slice(0, 10);
+    const end = localDay(s.deliveredAt);
+    if (!start || !end || end < start) continue;
+    total += (Date.parse(end) - Date.parse(start)) / 86400000;
+    leadCount++;
+  }
+  return {
+    ...deliveryMetrics(items, now),
+    leadCount,
+    leadDays: leadCount ? total / leadCount : null,
+  };
 }
 
 export function carrierPerformance(shipments: Shipment[], now = new Date()) {
@@ -64,14 +86,14 @@ export function carrierPerformance(shipments: Shipment[], now = new Date()) {
     )
     .map(({ name, items, services }) => ({
       name,
-      metrics: deliveryMetrics(items, now),
+      metrics: metricsFor(items, now),
       services:
         services.size === 1 && services.has("Serviço não informado")
           ? []
           : [...services]
               .map(([name, list]) => ({
                 name,
-                metrics: deliveryMetrics(list, now),
+                metrics: metricsFor(list, now),
               }))
               .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
     }));

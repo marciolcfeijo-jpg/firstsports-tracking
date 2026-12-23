@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { carrierPerformance } from "@/lib/carrier-performance";
-import type { DeliveryMetrics } from "@/lib/delivery-metrics";
+import { RecoverOlist } from "./recover-olist";
 
 const count = new Intl.NumberFormat("pt-BR");
 const rate = new Intl.NumberFormat("pt-BR", {
@@ -13,7 +13,7 @@ function Row({
   service = false,
 }: {
   name: string;
-  metrics: DeliveryMetrics;
+  metrics: ReturnType<typeof carrierPerformance>[number]["metrics"];
   service?: boolean;
 }) {
   return (
@@ -42,12 +42,25 @@ function Row({
           </>
         )}
       </td>
+      <td>
+        {m.leadDays === null ? (
+          "—"
+        ) : (
+          <>
+            <strong>{rate.format(m.leadDays)} d</strong>
+            <br />
+            <span className="small">{count.format(m.leadCount)} entregas</span>
+          </>
+        )}
+      </td>
     </tr>
   );
 }
 export function CarrierPerformance({
   groups,
+  canRecover,
 }: {
+  canRecover?: boolean;
   groups: ReturnType<typeof carrierPerformance>;
 }) {
   if (!groups.length) return null;
@@ -71,6 +84,7 @@ export function CarrierPerformance({
                 "Com atraso",
                 "Sem comparação",
                 "Pontualidade",
+                "Lead time total",
               ].map((title) => (
                 <th key={title} scope="col">
                   {title}
@@ -96,10 +110,12 @@ export function CarrierPerformance({
         comparada.
       </p>
       <p className="small">
-        A identificação usa o nome informado pela Olist ou o rastreio direto dos
-        Correios. Remessas antigas sem identificação ficam separadas até que a
-        importação informe a transportadora.
+        Lead time total é a média de dias corridos do pedido até a entrega
+        confirmada, pelo calendário de São Paulo. Entregas no mesmo dia contam
+        como zero. Datas ausentes ou invertidas ficam fora da média. A previsão
+        não é necessária.
       </p>
+      {canRecover && <RecoverOlist />}
     </section>
   );
 }

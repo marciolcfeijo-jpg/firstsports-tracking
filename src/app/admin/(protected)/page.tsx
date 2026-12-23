@@ -14,7 +14,7 @@ export default async function Dashboard({
 }: {
   searchParams: Promise<Record<string, string>>;
 }) {
-  await requirePageAdmin();
+  const user = await requirePageAdmin();
   const p = await searchParams;
   const where = shipmentWhere(new URLSearchParams(p));
   const base = await db.shipment.findMany({
@@ -45,7 +45,10 @@ export default async function Dashboard({
         filters={p}
         uniqueOrders={new Set(base.map(({ orderId }) => orderId)).size}
       />
-      <CarrierPerformance groups={carrierPerformance(base)} />
+      <CarrierPerformance
+        canRecover={user.role === "ADMIN" || user.role === "OPERATOR"}
+        groups={carrierPerformance(base)}
+      />
       <div className="page-heading spaced">
         <h2>Últimas atualizações</h2>
         <Link
