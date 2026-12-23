@@ -112,6 +112,7 @@ model Shipment {
   olistEnvios        Boolean           @default(false)
   olistSalesChannel  String?
   olistCarrierName   String?
+  olistOrderDate     DateTime? @db.Date
   olistTrackingCode  String?
   olistTrackingUrl   String?
   cte                String?

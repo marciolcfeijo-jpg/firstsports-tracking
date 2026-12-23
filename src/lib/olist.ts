@@ -246,6 +246,25 @@ export function olistTrackingUrl(value?: string | null) {
   }
 }
 
+export function olistPerformanceData(
+  order: z.infer<typeof orderSchema> & { data?: string | null },
+) {
+  const name = order.transportador?.nome?.trim().replace(/\s+/g, " ");
+  const method = order.transportador?.formaEnvio?.nome?.trim();
+  const specific =
+    name && !/^olist(?: envios)?$/i.test(name)
+      ? name
+      : method && /\b(?:J\s*&\s*T|correios)\b/i.test(method)
+        ? method
+        : undefined;
+  const date =
+    olistCalendarDate(order.dataCriacao) ?? olistCalendarDate(order.data);
+  return {
+    olistCarrierName: specific?.slice(0, 160),
+    olistOrderDate: date ? new Date(date + "T00:00:00Z") : undefined,
+  };
+}
+
 export function olistShipmentData(order: z.infer<typeof detailSchema>) {
   const accessKey = order.notaFiscal?.chaveAcesso?.trim();
   if (!accessKey || !/^\d{44}$/.test(accessKey)) return null;
@@ -258,9 +277,7 @@ export function olistShipmentData(order: z.infer<typeof detailSchema>) {
   return {
     accessKey,
     olistOrderId: String(order.id),
-    olistCarrierName:
-      order.transportador?.nome?.trim().replace(/\s+/g, " ").slice(0, 160) ||
-      undefined,
+    ...olistPerformanceData(order),
     ...(method ? { olistEnvios: /\bolist\s+envios\b/i.test(method) } : {}),
     olistSalesChannel:
       order.ecommerce?.canalVenda?.trim().slice(0, 120) ||

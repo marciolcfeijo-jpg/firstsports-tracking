@@ -27,7 +27,7 @@ const formatter = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit",
 });
-function localDay(value: Date | string | null) {
+export function localDay(value: Date | string | null) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
