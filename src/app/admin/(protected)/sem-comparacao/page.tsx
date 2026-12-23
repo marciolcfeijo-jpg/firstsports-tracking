@@ -15,6 +15,10 @@ export default async function MissingComparison({
   const { missing, sync, page, ...filters } = await searchParams;
   delete filters.timing;
   const query = new URLSearchParams(filters);
+  const pendingQuery = new URLSearchParams(query);
+  pendingQuery.set("status", "DELIVERED");
+  pendingQuery.set("tracking", "never_missing_delivery");
+
   const rows = await db.shipment.findMany({
     where: {
       AND: [
@@ -49,6 +53,9 @@ export default async function MissingComparison({
     },
   });
   const all = rows.map((row) => ({ ...row, ...diagnose(row) }));
+  const pendingCount = all.filter(
+    (r) => r.sync === "never" && !r.deliveredAt,
+  ).length;
   const matched = all.filter(
     (row) =>
       (!missing || missing === row.missing) && (!sync || sync === row.sync),
@@ -80,6 +87,17 @@ export default async function MissingComparison({
           Uma consulta bem-sucedida indica que o rastreio foi atualizado, mas a
           data ausente ainda pode estar disponível na origem.
         </p>
+        {pendingCount > 0 && (
+          <p className="mb-4">
+            <Link
+              className="shipment-order-link"
+              href={"/admin/remessas?" + pendingQuery}
+            >
+              Ver em Remessas todas as entregas sem tentativa e sem data
+              confirmada ({pendingCount}) →
+            </Link>
+          </p>
+        )}
         <div className="table-wrap mb-4">
           <table>
             <thead>

@@ -234,7 +234,18 @@ it("stores a deduplicated selection and counts only eligible selected shipments"
   expect(mock.count).toHaveBeenCalledWith({
     where: expect.objectContaining({
       id: { in: ["one", "two"] },
-      status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] },
+      AND: [
+        {
+          OR: [
+            { status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] } },
+            {
+              carrier: { code: "OLIST" },
+              status: "DELIVERED",
+              deliveredAt: null,
+            },
+          ],
+        },
+      ],
       nextSyncAt: { lte: expect.any(Date) },
       carrier: { enabled: true, code: { notIn: [] } },
     }),
@@ -330,6 +341,7 @@ it("requires invoices and excludes missing Olist tracking codes from the queue",
   mock.batch.status = "DONE";
   await startBulkSync("operator");
   expect(mock.count.mock.calls[0][0].where).toMatchObject({
+    status: { notIn: ["DELIVERED", "RETURNED", "CANCELLED"] },
     invoices: { some: {} },
     OR: [
       { carrier: { code: { not: "OLIST" } } },

@@ -14,6 +14,7 @@ export function shipmentWhere(
     state = p.get("state"),
     from = p.get("from"),
     to = p.get("to");
+  const tracking = p.get("tracking");
   const attention = deliveryAttention(p.get("attention"));
   return {
     ...(attention
@@ -52,8 +53,16 @@ export function shipmentWhere(
     Object.values(ShipmentStatus).includes(status as ShipmentStatus)
       ? { status: status as ShipmentStatus }
       : {}),
-    ...(p.get("tracking") === "not_found"
-      ? { lastSyncError: "NOT_FOUND" }
+    ...(tracking === "not_found" ? { lastSyncError: "NOT_FOUND" } : {}),
+    ...(tracking === "never" || tracking === "never_missing_delivery"
+      ? {
+          syncLogs: { none: {} },
+          lastSyncError: null,
+          lastSyncedAt: null,
+          ...(tracking === "never_missing_delivery"
+            ? { deliveredAt: null }
+            : {}),
+        }
       : {}),
     ...(seller ? { sellerId: seller === "none" ? null : seller } : {}),
     ...(carrier ? { carrier: { code: carrier } } : {}),

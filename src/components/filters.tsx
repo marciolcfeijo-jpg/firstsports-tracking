@@ -82,6 +82,10 @@ export async function Filters({
         aria-label="Situação da consulta"
       >
         <option value="">Todas as situações de consulta</option>
+        <option value="never">Sem tentativa registrada</option>
+        <option value="never_missing_delivery">
+          Sem tentativa e sem data de entrega
+        </option>
         <option value="not_found">Não localizada na transportadora</option>
       </select>
       {includeAttention && (

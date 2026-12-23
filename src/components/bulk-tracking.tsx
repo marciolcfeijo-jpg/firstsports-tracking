@@ -158,7 +158,9 @@ export function BulkTracking() {
       <p className="small !mb-4">
         A fila geral inclui remessas abertas com consulta vencida,
         independentemente dos filtros. Para testar um grupo menor, selecione até
-        50 remessas nesta página.
+        50 remessas nesta página. A seleção também aceita entregas da Olist sem
+        data confirmada, com NF, código de rastreio e consulta vencida e
+        habilitada.
       </p>
       <div className="actions">
         <button
