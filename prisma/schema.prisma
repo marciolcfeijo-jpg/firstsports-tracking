@@ -111,6 +111,7 @@ model Shipment {
   olistOrderId       String?
   olistEnvios        Boolean           @default(false)
   olistSalesChannel  String?
+  olistCarrierName   String?
   olistTrackingCode  String?
   olistTrackingUrl   String?
   cte                String?
