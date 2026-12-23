@@ -21,6 +21,10 @@ const actionSchema = z.discriminatedUnion("action", [
       .optional(),
   }),
   z.object({
+    action: z.literal("diagnostic"),
+    shipmentIds: z.array(z.string().trim().min(1).max(128)).min(1).max(5000),
+  }),
+  z.object({
     action: z.literal("next"),
     runId: z.uuid(),
     probesOnly: z.boolean().optional(),
@@ -42,11 +46,16 @@ export async function POST(request: Request) {
     checkOrigin(request);
     const actor = await requireAdmin(["ADMIN", "OPERATOR"]);
     const body = actionSchema.parse(await request.json());
-    if (body.action === "start") {
+    if (body.action === "start" || body.action === "diagnostic") {
       await rateLimit("bulk-sync:start:" + actor.id, 3, 60);
-      return Response.json(await startBulkSync(actor.id, body.shipmentIds), {
-        headers: noStore,
-      });
+      return Response.json(
+        body.action === "diagnostic"
+          ? await startBulkSync(actor.id, body.shipmentIds, true)
+          : await startBulkSync(actor.id, body.shipmentIds),
+        {
+          headers: noStore,
+        },
+      );
     }
     if (body.action === "finish")
       return Response.json(await finishBulkSync(body.runId, actor.id), {

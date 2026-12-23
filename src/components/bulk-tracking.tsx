@@ -6,7 +6,10 @@ import { RefreshCw } from "lucide-react";
 import type { BulkSummary } from "@/lib/bulk-sync";
 import { useShipmentSelection } from "./shipment-selection";
 const endpoint = "/api/admin/shipments/sync-pending";
-export function BulkTracking() {
+export function BulkTracking({
+  diagnosticIds,
+}: { diagnosticIds?: string[] } = {}) {
+  const diagnostic = diagnosticIds !== undefined;
   const selection = useShipmentSelection();
   const [summary, setSummary] = useState<BulkSummary | null>(null);
   const [running, setRunning] = useState(false);
@@ -30,7 +33,11 @@ export function BulkTracking() {
         if (response.ok) {
           const data = await response.json();
           if (mounted.current && !working.current && !controller.signal.aborted)
-            setSummary(data);
+            setSummary(
+              diagnostic && data?.status === "DONE" && !data.diagnostic
+                ? null
+                : data,
+            );
         }
       } catch {
         /* A failed status refresh never starts carrier calls. */
@@ -44,7 +51,7 @@ export function BulkTracking() {
       controller.abort();
       clearInterval(timer);
     };
-  }, []);
+  }, [diagnostic]);
   async function send(body: unknown): Promise<BulkSummary> {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -87,6 +94,12 @@ export function BulkTracking() {
     singleRound = false,
   ) {
     if (working.current) return;
+    if (
+      diagnostic &&
+      !shipmentIds &&
+      (!summary?.diagnostic || summary.status === "DONE")
+    )
+      return;
     working.current = true;
     stop.current = false;
     setRunning(true);
@@ -100,7 +113,10 @@ export function BulkTracking() {
           : await send(
               retrySuspended && summary
                 ? { action: "retry", runId: summary.runId }
-                : { action: "start", ...(shipmentIds ? { shipmentIds } : {}) },
+                : {
+                    action: diagnostic ? "diagnostic" : "start",
+                    ...(shipmentIds ? { shipmentIds } : {}),
+                  },
             );
       if (mounted.current) setSummary(current);
       while (!stop.current && current.status !== "DONE") {
@@ -142,6 +158,16 @@ export function BulkTracking() {
     }
   }
   const open = summary && summary.status !== "DONE";
+  if (diagnostic && open && !summary.diagnostic)
+    return (
+      <p className="notice">
+        Há outro lote em andamento.{" "}
+        <Link href="/admin/remessas">
+          Conclua ou encerre o lote em Remessas
+        </Link>{" "}
+        antes de iniciar esta seleção.
+      </p>
+    );
   const suspended = summary
     ? Math.max(0, summary.remaining - summary.eligible)
     : 0;
@@ -156,27 +182,66 @@ export function BulkTracking() {
     <section className="card !mb-6" aria-labelledby="bulk-tracking-title">
       <h3 id="bulk-tracking-title">Atualização de rastreamento em massa</h3>
       <p className="small !mb-4">
-        A fila geral inclui remessas abertas com consulta vencida,
-        independentemente dos filtros. Para testar um grupo menor, selecione até
-        50 remessas nesta página. A seleção também aceita entregas da Olist sem
-        data confirmada, com NF, código de rastreio e consulta vencida e
-        habilitada.
+        {diagnostic ? (
+          <>
+            Apenas entregas da Olist sem data confirmada, com NF, código e
+            consulta habilitada e vencida. Marque linhas na tabela ou atualize
+            todas as páginas filtradas. Casos sem previsão apenas ficam de fora.{" "}
+            {open && (
+              <strong>
+                Retomar continua o lote original, mesmo se os filtros mudaram.
+              </strong>
+            )}
+          </>
+        ) : (
+          <>
+            A fila geral inclui remessas abertas com consulta vencida,
+            independentemente dos filtros. Para testar um grupo menor, selecione
+            até 50 remessas nesta página. A seleção também aceita entregas da
+            Olist sem data confirmada, com NF, código de rastreio e consulta
+            vencida e habilitada.
+          </>
+        )}
       </p>
       <div className="actions">
-        <button
-          className="button"
-          disabled={
-            running ||
-            finishing ||
-            !!summary?.busy ||
-            !!(open && summary.remaining > 0 && !summary.eligible)
-          }
-          onClick={() => update()}
-        >
-          <RefreshCw size={16} aria-hidden="true" />
-          {checkLabel}
-        </button>
-        {!running && (
+        {diagnostic && !open ? (
+          <button
+            className="button"
+            disabled={
+              !diagnosticIds.length ||
+              running ||
+              finishing ||
+              diagnosticIds.length > 5000
+            }
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Atualizar " +
+                    diagnosticIds.length +
+                    " remessas elegíveis de todas as páginas filtradas? Mantenha a tela aberta.",
+                )
+              )
+                void update(false, diagnosticIds);
+            }}
+          >
+            Atualizar todas as filtradas ({diagnosticIds.length})
+          </button>
+        ) : (
+          <button
+            className="button"
+            disabled={
+              running ||
+              finishing ||
+              !!summary?.busy ||
+              !!(open && summary.remaining > 0 && !summary.eligible)
+            }
+            onClick={() => update()}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            {checkLabel}
+          </button>
+        )}
+        {(!diagnostic || open) && !running && (
           <button
             className="button secondary"
             disabled={
@@ -195,6 +260,9 @@ export function BulkTracking() {
           >
             Atualizar selecionadas ({selection.selected.length})
           </button>
+        )}
+        {diagnostic && diagnosticIds.length > 5000 && (
+          <p>Refine os filtros para até 5.000 remessas por lote.</p>
         )}
         {running && (
           <button
